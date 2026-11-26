@@ -9,10 +9,24 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { checkCommand, consentRequirement, defaultValues, estimateCommandCost, type CommandSelectionItem } from "@/lib/creative-canvas/commands/registry";
 import { commandRuns } from "@/lib/creative-canvas/commands/catalog";
-import { ASPECTS, type CommandDefinition, type CommandValues } from "@/lib/creative-canvas/commands/types";
+import { ASPECTS, type CommandDefinition, type CommandInput, type CommandValues } from "@/lib/creative-canvas/commands/types";
 import type { CreativeProvider } from "@/lib/creative-canvas/types";
 
 const PROVIDER_LABELS: Record<string, string> = { auto: "Auto", openai: "OpenAI", anthropic: "Claude", google: "Google" };
+
+/** Choices that fit in half the panel; two in a row sit side by side. */
+const SHORT_INPUTS = new Set<CommandInput["type"]>(["select", "aspect", "count"]);
+
+/** The inputs in rows: each on its own, except two short choices in a row, which share one. */
+function pairShortInputs(inputs: CommandInput[]): CommandInput[][] {
+  const rows: CommandInput[][] = [];
+  for (const input of inputs) {
+    const last = rows[rows.length - 1];
+    if (last?.length === 1 && SHORT_INPUTS.has(last[0].type) && SHORT_INPUTS.has(input.type)) last.push(input);
+    else rows.push([input]);
+  }
+  return rows;
+}
 
 /**
  * What stands between a command and someone's money.
@@ -59,7 +73,7 @@ export default function CommandPanel({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] gap-0 sm:max-w-lg">
+      <DialogContent className="max-h-[88vh] gap-0 sm:max-w-xl">
         <DialogHeader className="border-b pb-4">
           <DialogTitle className="flex flex-wrap items-center gap-2 pr-8">
             <Slash size={15} className="text-[#CB2039]" />{command.name}
@@ -102,45 +116,49 @@ export default function CommandPanel({
             </div>
           )}
 
-          {command.inputs.map((input) => (
-            <div key={input.key} className="space-y-1.5">
-              <Label htmlFor={`command-${input.key}`} className="text-xs">
-                {input.label}{input.required && <span className="ml-1 text-[#CB2039]">*</span>}
-              </Label>
-
-              {input.type === "textarea" && (
-                <Textarea id={`command-${input.key}`} className="min-h-20 text-sm" placeholder={input.placeholder}
-                  value={String(values[input.key] ?? "")} onChange={(event) => set(input.key, event.target.value)} />
-              )}
-              {input.type === "text" && (
-                <Input id={`command-${input.key}`} className="text-sm" placeholder={input.placeholder}
-                  value={String(values[input.key] ?? "")} onChange={(event) => set(input.key, event.target.value)} />
-              )}
-              {input.type === "select" && (
-                <Select value={String(values[input.key] ?? "")} onValueChange={(value) => set(input.key, value)}>
-                  <SelectTrigger id={`command-${input.key}`} className="text-sm"><SelectValue placeholder="Choose…" /></SelectTrigger>
-                  <SelectContent>{input.options?.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              )}
-              {input.type === "aspect" && (
-                <Select value={String(values[input.key] ?? "square")} onValueChange={(value) => set(input.key, value)}>
-                  <SelectTrigger id={`command-${input.key}`} className="text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>{ASPECTS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              )}
-              {input.type === "count" && (
-                <Input id={`command-${input.key}`} type="number" className="w-24 text-sm"
-                  min={input.min ?? 1} max={input.max ?? 6}
-                  value={Number(values[input.key] ?? input.defaultValue ?? 1)}
-                  onChange={(event) => set(input.key, Math.max(input.min ?? 1, Math.min(input.max ?? 6, Number(event.target.value) || 1)))} />
-              )}
-              {input.type === "toggle" && (
-                <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={values[input.key] !== false} onChange={(event) => set(input.key, event.target.checked)} />
-                  <span className="text-muted-foreground">{input.help ?? "Enabled"}</span>
-                </label>
-              )}
-              {input.help && input.type !== "toggle" && <p className="text-[10px] leading-4 text-muted-foreground">{input.help}</p>}
+          {pairShortInputs(command.inputs).map((row) => (
+            <div key={row.map((input) => input.key).join("+")} className={cn(row.length > 1 && "grid gap-4 sm:grid-cols-2")}>
+              {row.map((input) => (
+                <div key={input.key} className="space-y-1.5">
+                  <Label htmlFor={`command-${input.key}`} className="text-xs">
+                    {input.label}{input.required && <span className="ml-1 text-[#CB2039]">*</span>}
+                  </Label>
+    
+                  {input.type === "textarea" && (
+                    <Textarea id={`command-${input.key}`} className="min-h-20 text-sm" placeholder={input.placeholder}
+                      value={String(values[input.key] ?? "")} onChange={(event) => set(input.key, event.target.value)} />
+                  )}
+                  {input.type === "text" && (
+                    <Input id={`command-${input.key}`} className="text-sm" placeholder={input.placeholder}
+                      value={String(values[input.key] ?? "")} onChange={(event) => set(input.key, event.target.value)} />
+                  )}
+                  {input.type === "select" && (
+                    <Select value={String(values[input.key] ?? "")} onValueChange={(value) => set(input.key, value)}>
+                      <SelectTrigger id={`command-${input.key}`} className="text-sm"><SelectValue placeholder="Choose…" /></SelectTrigger>
+                      <SelectContent>{input.options?.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                    </Select>
+                  )}
+                  {input.type === "aspect" && (
+                    <Select value={String(values[input.key] ?? "square")} onValueChange={(value) => set(input.key, value)}>
+                      <SelectTrigger id={`command-${input.key}`} className="text-sm"><SelectValue /></SelectTrigger>
+                      <SelectContent>{ASPECTS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                    </Select>
+                  )}
+                  {input.type === "count" && (
+                    <Input id={`command-${input.key}`} type="number" className="w-24 text-sm"
+                      min={input.min ?? 1} max={input.max ?? 6}
+                      value={Number(values[input.key] ?? input.defaultValue ?? 1)}
+                      onChange={(event) => set(input.key, Math.max(input.min ?? 1, Math.min(input.max ?? 6, Number(event.target.value) || 1)))} />
+                  )}
+                  {input.type === "toggle" && (
+                    <label className="flex items-center gap-2 text-xs">
+                      <input type="checkbox" checked={values[input.key] !== false} onChange={(event) => set(input.key, event.target.checked)} />
+                      <span className="text-muted-foreground">{input.help ?? "Enabled"}</span>
+                    </label>
+                  )}
+                  {input.help && input.type !== "toggle" && <p className="text-[10px] leading-4 text-muted-foreground">{input.help}</p>}
+                </div>
+              ))}
             </div>
           ))}
 

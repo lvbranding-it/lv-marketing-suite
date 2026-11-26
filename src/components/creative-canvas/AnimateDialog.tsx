@@ -232,14 +232,15 @@ export default function AnimateDialog({
 
   const busy = submitting || writing;
   const rewriteLabel = writtenFor && writtenFor !== autoKey ? `Rewrite for ${approachOption(approach).label}` : writtenFor ? "Rewrite" : "Write the shots";
+  const settingLabel = "text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground";
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="max-h-[92vh] gap-5 overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? `Animate ${frames.length} frames` : "Animate this picture"}</DialogTitle>
           <DialogDescription>
-            Choose an approach. The shot writer reads the {several ? "frames" : "picture"}, the brand and the connected cards and drafts every shot; review it, then generate. Clips render at fal in 2 to 6 minutes and take each picture's shape.
+            Pick an approach and the shot writer drafts each shot from the {several ? "frames" : "picture"} and the cards connected to {several ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.
           </DialogDescription>
         </DialogHeader>
 
@@ -253,7 +254,7 @@ export default function AnimateDialog({
                 const chosen = option.id === approach;
                 return (
                   <button key={option.id} type="button" role="radio" aria-checked={chosen} aria-label={option.label} disabled={busy} onClick={() => applyApproach(option.id)}
-                    className={cn("flex flex-col gap-1.5 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                    className={cn("flex flex-col gap-1 rounded-lg border px-3.5 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
                       chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
                     <span className="flex items-center gap-2 text-sm font-semibold"><Icon size={15} className={chosen ? "text-primary" : "text-muted-foreground"} />{option.label}</span>
                     <span className="text-[11px] leading-4 text-muted-foreground">{option.description}</span>
@@ -262,164 +263,166 @@ export default function AnimateDialog({
               })}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium">Model</p>
-                <div role="radiogroup" aria-label="Video model" className="grid gap-1.5 sm:grid-cols-3">
-                  {models.map((item) => {
-                    const chosen = item.id === model?.id;
-                    return (
-                      <button key={item.id} type="button" role="radio" aria-checked={chosen} aria-label={`${item.label}, from ${formatUsd(lowestPerSecond(item))} per second`} disabled={busy} onClick={() => setModelId(item.id)}
-                        className={cn("rounded-md border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
-                        <span className="block text-xs font-semibold">{item.label}</span>
-                        <span className="block text-[11px] tabular-nums text-muted-foreground">from {formatUsd(lowestPerSecond(item))}/s</span>
-                      </button>
-                    );
-                  })}
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_272px]">
+              <section aria-label="Shots" className="min-w-0 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-sm font-semibold">Shots</h3>
+                    {several
+                      ? <span className="text-xs text-muted-foreground">One clip per frame, in this order</span>
+                      : model?.multiShot && (
+                        <div role="radiogroup" aria-label="Shots in the clip" className="flex rounded-md border p-0.5">
+                          {([["single", "One shot"], ["multishot", "Several in one clip"]] as const).map(([value, label]) => (
+                            <button key={value} type="button" role="radio" aria-checked={mode === value} disabled={busy} onClick={() => setSingleMode(value)}
+                              className={cn("rounded px-2.5 py-1 text-xs transition disabled:opacity-60", mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{label}</button>
+                          ))}
+                        </div>
+                      )}
+                  </div>
+                  {writing
+                    ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : "picture"}…</span>
+                    : <Button type="button" size="sm" variant={writtenFor && writtenFor !== autoKey ? "default" : "outline"} className="h-8 text-xs" disabled={!model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}><RefreshCw size={12} className="mr-1.5" />{rewriteLabel}</Button>}
                 </div>
-                {model && <p className="text-[11px] leading-4 text-muted-foreground">{model.description}{model.caveat && <span className="text-amber-700 dark:text-amber-400"> {model.caveat}</span>}</p>}
-              </div>
-              {model && (
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span>Reading</span>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/80">{several ? `${frames.length} frames` : "the picture"}</span>
+                  {characters.map((character) => (
+                    <span key={character.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-foreground/80"><UserRound size={11} />{character.name}{character.assetId ? " · sheet" : ""}</span>
+                  ))}
+                  {brandReady && <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/80">Brand context</span>}
+                  {notes.map((note, index) => <span key={`${note.title}-${index}`} className="max-w-48 truncate rounded-full bg-muted px-2 py-0.5 text-foreground/80">{note.title || note.type.replace(/_/g, " ")}</span>)}
+                </div>
+                {approach === "storyboard" && !sheets.length && (
+                  <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, connect their Character sheet to the frames.</p>
+                )}
+                {sheets.length > 0 && model && (
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {model.characterLock
+                      ? `${model.label} holds ${sheets.map((character) => character.name).join(" and ")} to ${sheets.length === 1 ? "the sheet" : "their sheets"} in every shot.`
+                      : `The writer describes ${sheets.map((character) => character.name).join(" and ")} from ${sheets.length === 1 ? "the sheet" : "their sheets"}. For a firmer lock on face and wardrobe, choose Kling 3.0 Pro.`}
+                  </p>
+                )}
+                {summary && <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">{summary}</p>}
+                {writeError && <p role="alert" className="flex items-start gap-1.5 text-[11px] text-destructive"><AlertTriangle size={13} className="mt-px shrink-0" />{writeError}{/[.!?]$/.test(writeError) ? "" : "."} You can also write the shots yourself.</p>}
+
                 <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-medium" id="animate-length">{mode === "multishot" ? "Clip length" : several ? "Each clip" : "Length"}</p>
-                    <div role="radiogroup" aria-labelledby="animate-length" className="flex gap-1">
-                      {model.durations.map((seconds) => (
-                        <Button key={seconds} type="button" size="sm" role="radio" aria-checked={seconds === durationSeconds} disabled={busy}
-                          variant={seconds === durationSeconds ? "default" : "outline"} className="h-8 px-2.5 tabular-nums" onClick={() => setDurationSeconds(seconds)}>{seconds}s</Button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <p className="text-sm font-medium" id="animate-resolution">Resolution</p>
-                    <div role="radiogroup" aria-labelledby="animate-resolution" className="flex gap-1">
-                      {model.resolutions.map((value) => (
-                        <Button key={value} type="button" size="sm" role="radio" aria-checked={value === resolution} disabled={busy}
-                          variant={value === resolution ? "default" : "outline"} className="h-8 px-2.5" onClick={() => setResolution(value)}>{value}</Button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {model && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-3 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Volume2 size={15} className="text-muted-foreground" />
-                  <span className="text-sm font-medium">Sound</span>
-                  {model.audio === "optional" ? <Switch checked={audio} onCheckedChange={setAudio} disabled={busy} aria-label="Sound" /> : <span className="text-[11px] text-muted-foreground">{model.audio === "always" ? "always on, with lip-sync" : "silent"}</span>}
-                </div>
-                {withSound && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-muted-foreground" id="animate-language">Lines in</span>
-                    <div role="radiogroup" aria-labelledby="animate-language" className="flex gap-1">
-                      {(["en", "es"] as const).map((value) => (
-                        <Button key={value} type="button" size="sm" role="radio" aria-checked={value === language} disabled={busy}
-                          variant={value === language ? "default" : "outline"} className="h-7 px-2.5 text-xs" onClick={() => setLanguage(value)}>{value === "en" ? "English" : "Español"}</Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">{several ? "One clip per frame, in this order" : "Shots"}</p>
-                {!several && model?.multiShot && (
-                  <div role="radiogroup" aria-label="Shots" className="flex gap-1">
-                    {([["single", "One shot"], ["multishot", "Several shots in one clip"]] as const).map(([value, label]) => (
-                      <Button key={value} type="button" size="sm" role="radio" aria-checked={mode === value} disabled={busy}
-                        variant={mode === value ? "default" : "outline"} className="h-7 px-2.5 text-xs" onClick={() => setSingleMode(value)}>{label}</Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-muted-foreground">Reading:</span>
-                <span className="rounded-full border px-2 py-0.5">{several ? `${frames.length} frames` : "the picture"}</span>
-                {characters.map((character) => (
-                  <span key={character.id} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"><UserRound size={11} />{character.name}{character.assetId ? " · sheet" : ""}</span>
-                ))}
-                {brandReady && <span className="rounded-full border px-2 py-0.5">Brand context</span>}
-                {notes.map((note, index) => <span key={`${note.title}-${index}`} className="max-w-48 truncate rounded-full border px-2 py-0.5">{note.title || note.type.replace(/_/g, " ")}</span>)}
-              </div>
-              {approach === "storyboard" && !sheets.length && (
-                <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, upload their reference sheet, set it to Character in the Object panel, and connect it to the frames.</p>
-              )}
-              {sheets.length > 0 && model && (
-                <p className="text-[11px] leading-4 text-muted-foreground">
-                  {model.characterLock
-                    ? `${model.label} holds ${sheets.map((character) => character.name).join(" and ")} to ${sheets.length === 1 ? "the sheet" : "their sheets"} in every shot.`
-                    : `The writer describes ${sheets.map((character) => character.name).join(" and ")} from ${sheets.length === 1 ? "the sheet" : "their sheets"}. For a firmer lock on the face and wardrobe, choose Kling 3.0 Pro.`}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-3 rounded-lg border p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">Shot directions</p>
-                {writing
-                  ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : "picture"}…</span>
-                  : <Button type="button" size="sm" variant={writtenFor && writtenFor !== autoKey ? "default" : "outline"} className="h-7 text-xs" disabled={!model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}><RefreshCw size={12} className="mr-1.5" />{rewriteLabel}</Button>}
-              </div>
-              {summary && <p className="text-[11px] leading-4 text-muted-foreground">{summary}</p>}
-              {writeError && <p role="alert" className="flex items-start gap-1.5 text-[11px] text-destructive"><AlertTriangle size={13} className="mt-px shrink-0" />{writeError}{/[.!?]$/.test(writeError) ? "" : "."} You can also write the shots yourself.</p>}
-              <div className="space-y-3">
-                {shots.map((shot, index) => (
-                  <div key={index} className={cn("space-y-1.5", shots.length > 1 && "border-t pt-3 first:border-t-0 first:pt-0")}>
-                    <div className="flex items-center gap-2">
-                      {mode === "frames" && frames[index] && <img src={frames[index].imageUrl} alt="" className="h-10 w-10 shrink-0 rounded border bg-muted object-cover" />}
-                      {mode !== "frames" && index === 0 && frames[0] && <img src={frames[0].imageUrl} alt="" className="h-10 w-10 shrink-0 rounded border bg-muted object-cover" />}
-                      <p className="min-w-0 flex-1 truncate text-xs font-semibold">
-                        {shots.length > 1 ? `Shot ${index + 1}` : "The shot"}
-                        {mode === "frames" && frames[index]?.title ? <span className="font-normal text-muted-foreground"> · {frames[index].title}</span> : null}
-                      </p>
-                      {mode === "multishot" && (
-                        <div className="flex items-center gap-1">
-                          <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Shorten shot ${index + 1}`} disabled={busy || shot.durationSeconds <= 1} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds - 1 })}><Minus size={11} /></Button>
-                          <span className="w-7 text-center text-xs tabular-nums">{shot.durationSeconds}s</span>
-                          <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Lengthen shot ${index + 1}`} disabled={busy} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds + 1 })}><Plus size={11} /></Button>
-                          {shots.length > 2 && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => current.filter((_, position) => position !== index)); setEdited(true); }}>Remove</Button>}
+                  {shots.map((shot, index) => (
+                    <div key={index} className="space-y-2 rounded-lg border p-3">
+                      <div className="flex items-center gap-2.5">
+                        {mode === "frames" && frames[index] && <img src={frames[index].imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
+                        {mode !== "frames" && index === 0 && frames[0] && <img src={frames[0].imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
+                        <p className="min-w-0 flex-1 truncate text-xs font-semibold">
+                          {shots.length > 1 ? `Shot ${index + 1}` : "The shot"}
+                          {mode === "frames" && frames[index]?.title ? <span className="font-normal text-muted-foreground"> · {frames[index].title}</span> : null}
+                        </p>
+                        {mode === "multishot" && (
+                          <div className="flex items-center gap-1">
+                            <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Shorten shot ${index + 1}`} disabled={busy || shot.durationSeconds <= 1} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds - 1 })}><Minus size={11} /></Button>
+                            <span className="w-7 text-center text-xs tabular-nums">{shot.durationSeconds}s</span>
+                            <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Lengthen shot ${index + 1}`} disabled={busy} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds + 1 })}><Plus size={11} /></Button>
+                            {shots.length > 2 && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => current.filter((_, position) => position !== index)); setEdited(true); }}>Remove</Button>}
+                          </div>
+                        )}
+                      </div>
+                      <Textarea aria-label={shots.length > 1 ? `Shot ${index + 1} direction` : "Shot direction"} value={shot.prompt} disabled={writing} className="min-h-[84px] text-xs leading-5"
+                        placeholder={writing ? "" : "Camera, action beat by beat, light, sound. The picture already sets the look."}
+                        onChange={(event) => updateShot(index, { prompt: event.target.value })} />
+                      {withSound && (
+                        <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
+                          <Input aria-label={`Who speaks in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.speaker} disabled={writing} maxLength={80} className="h-8 text-xs" placeholder="Who speaks" onChange={(event) => updateShot(index, { speaker: event.target.value })} />
+                          <Input aria-label={`Spoken line in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.dialogue} disabled={writing} maxLength={300} className="h-8 text-xs" placeholder="Spoken line (optional)" onChange={(event) => updateShot(index, { dialogue: event.target.value })} />
                         </div>
                       )}
                     </div>
-                    <Textarea aria-label={shots.length > 1 ? `Shot ${index + 1} direction` : "Shot direction"} value={shot.prompt} disabled={writing} className="min-h-20 text-xs leading-5"
-                      placeholder={writing ? "" : "Camera, action beat by beat, light, sound. The picture already sets the look."}
-                      onChange={(event) => updateShot(index, { prompt: event.target.value })} />
+                  ))}
+                </div>
+                {mode === "multishot" && (
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span className={cn("tabular-nums", shotTotal !== durationSeconds && "text-destructive")}>Shots add up to {shotTotal} of {durationSeconds} seconds</span>
+                    {shots.length < MAX_SHOTS && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => [...current, blankShot(1)]); setEdited(true); }}><Plus size={11} className="mr-1" />Add a shot</Button>}
+                  </div>
+                )}
+                <p className="text-[11px] text-muted-foreground">Drafts use Canvas AI, about 1 to 3¢ each. Nothing reaches fal until you generate.</p>
+              </section>
+
+              <aside aria-label="Video settings" className="space-y-5 lg:border-l lg:pl-6">
+                <div className="space-y-2">
+                  <p className={settingLabel}>Model</p>
+                  <div role="radiogroup" aria-label="Video model" className="space-y-1.5">
+                    {models.map((item) => {
+                      const chosen = item.id === model?.id;
+                      return (
+                        <button key={item.id} type="button" role="radio" aria-checked={chosen} aria-label={`${item.label}, from ${formatUsd(lowestPerSecond(item))} per second`} disabled={busy} onClick={() => setModelId(item.id)}
+                          className={cn("flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                          <span className="text-sm font-medium">{item.label}</span>
+                          <span className="text-[11px] tabular-nums text-muted-foreground">from {formatUsd(lowestPerSecond(item))}/s</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {model && <p className="text-[11px] leading-4 text-muted-foreground">{model.description}{model.caveat && <span className="block pt-1 text-amber-700 dark:text-amber-400">{model.caveat}</span>}</p>}
+                </div>
+
+                {model && (
+                  <div className="space-y-2">
+                    <p className={settingLabel} id="animate-length">{mode === "multishot" ? "Clip length" : several ? "Each clip" : "Length"}</p>
+                    <div role="radiogroup" aria-labelledby="animate-length" className="grid grid-cols-4 gap-1">
+                      {model.durations.map((seconds) => (
+                        <Button key={seconds} type="button" size="sm" role="radio" aria-checked={seconds === durationSeconds} disabled={busy}
+                          variant={seconds === durationSeconds ? "default" : "outline"} className="h-8 px-0 tabular-nums" onClick={() => setDurationSeconds(seconds)}>{seconds}s</Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {model && (
+                  <div className="space-y-2">
+                    <p className={settingLabel} id="animate-resolution">Resolution</p>
+                    <div role="radiogroup" aria-labelledby="animate-resolution" className="grid grid-cols-2 gap-1">
+                      {model.resolutions.map((value) => (
+                        <Button key={value} type="button" size="sm" role="radio" aria-checked={value === resolution} disabled={busy}
+                          variant={value === resolution ? "default" : "outline"} className="h-8" onClick={() => setResolution(value)}>{value}</Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {model && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={cn(settingLabel, "flex items-center gap-1.5")}><Volume2 size={13} />Sound</p>
+                      {model.audio === "optional" ? <Switch checked={audio} onCheckedChange={setAudio} disabled={busy} aria-label="Sound" /> : <span className="text-[11px] text-muted-foreground">{model.audio === "always" ? "Always on, with lip-sync" : "Silent"}</span>}
+                    </div>
                     {withSound && (
-                      <div className="grid gap-1.5 sm:grid-cols-[140px_1fr]">
-                        <Input aria-label={`Who speaks in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.speaker} disabled={writing} maxLength={80} className="h-8 text-xs" placeholder="Who speaks" onChange={(event) => updateShot(index, { speaker: event.target.value })} />
-                        <Input aria-label={`Spoken line in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.dialogue} disabled={writing} maxLength={300} className="h-8 text-xs" placeholder="Spoken line (optional)" onChange={(event) => updateShot(index, { dialogue: event.target.value })} />
+                      <div role="radiogroup" aria-label="Language of the spoken lines" className="grid grid-cols-2 gap-1">
+                        {(["en", "es"] as const).map((value) => (
+                          <Button key={value} type="button" size="sm" role="radio" aria-checked={value === language} disabled={busy}
+                            variant={value === language ? "default" : "outline"} className="h-8 text-xs" onClick={() => setLanguage(value)}>{value === "en" ? "Lines in English" : "En español"}</Button>
+                        ))}
                       </div>
                     )}
                   </div>
-                ))}
-              </div>
-              {mode === "multishot" && (
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span className={cn("tabular-nums", shotTotal !== durationSeconds && "text-destructive")}>Shots add up to {shotTotal} of {durationSeconds} seconds</span>
-                  {shots.length < MAX_SHOTS && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => [...current, blankShot(1)]); setEdited(true); }}><Plus size={11} className="mr-1" />Add a shot</Button>}
+                )}
+
+                {approach === "ugc" && (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} className="text-amber-600 dark:text-amber-400" />Synthetic UGC</p>
+                    <label className="mt-2 flex items-start gap-2 text-[11px] leading-4">
+                      <input type="checkbox" className="mt-0.5" checked={disclosed} disabled={submitting} onChange={(event) => setDisclosed(event.target.checked)} />
+                      <span>Confirm this will be published as AI-generated, not as a real customer.</span>
+                    </label>
+                    <p className="mt-2 rounded bg-background/60 px-2 py-1.5 text-[10px] leading-4"><span className="font-medium">Disclose it as:</span> “{SYNTHETIC_DISCLOSURE}”</p>
+                  </div>
+                )}
+
+                <div className={cn("rounded-lg border p-3", overBudget ? "border-destructive/50 bg-destructive/5" : "bg-muted/40")}>
+                  <p className={settingLabel}>Estimated cost</p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums">{formatUsd(estimate)}</p>
+                  {model && <p className="text-[11px] leading-4 text-muted-foreground">{clips > 1 ? `${clips} clips × ${formatUsd(perClip)}, ${durationSeconds} s each` : `${durationSeconds} seconds`} at {resolution}{withSound ? ", with sound" : ""}</p>}
+                  {budget && <p className="mt-2 border-t pt-2 text-[11px] leading-4 tabular-nums text-muted-foreground">This month: {formatUsd(committed)} of {formatUsd(budget.softLimitUsd)} used or rendering. Estimates; fal's invoice is final.</p>}
                 </div>
-              )}
-              <p className="text-[11px] text-muted-foreground">The shot writer uses Canvas AI: about 1 to 3¢ each time it writes, nothing at fal.</p>
-            </div>
-
-            {approach === "ugc" && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
-                <p className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} className="text-amber-600 dark:text-amber-400" />Synthetic UGC</p>
-                <label className="mt-2 flex items-start gap-2 text-[11px] leading-4">
-                  <input type="checkbox" className="mt-0.5" checked={disclosed} disabled={submitting} onChange={(event) => setDisclosed(event.target.checked)} />
-                  <span>Confirm this will be published as AI-generated, not as a real customer.</span>
-                </label>
-                <p className="mt-2 rounded bg-background/60 px-2 py-1.5 text-[10px] leading-4"><span className="font-medium">Disclose it as:</span> “{SYNTHETIC_DISCLOSURE}”</p>
-              </div>
-            )}
-
-            <div className={cn("rounded-lg border p-3 text-xs", overBudget ? "border-destructive/50 bg-destructive/5" : "bg-muted/40")}>
-              {model && <p><strong className="tabular-nums">About {formatUsd(estimate)}</strong>{clips > 1 ? ` for ${clips} clips of ${durationSeconds} seconds (${formatUsd(perClip)} each)` : ` for this ${durationSeconds}-second clip`} at {resolution}{withSound ? " with sound" : ""}.</p>}
-              {budget && <p className="mt-1 tabular-nums text-muted-foreground">This month: {formatUsd(committed)} of the {formatUsd(budget.softLimitUsd)} Canvas budget used or rendering. Estimates; fal's invoice is the final figure.</p>}
+              </aside>
             </div>
 
             {(blocker || error || (shotProblem && !writing && (writtenFor || edited))) && (

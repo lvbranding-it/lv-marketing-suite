@@ -16,7 +16,7 @@ Use synthetic or approved test assets. Never place confidential client work in p
 - [ ] New project opens an empty canvas with brief, reference, direction, image, and copy entry points.
 - [ ] Add every object type. Edit text directly and through the inspector.
 - [ ] Pan, zoom, multi-select, move, resize, duplicate, copy/paste, delete, group/ungroup, reorder, undo, and redo.
-- [ ] Fit selection and fit canvas work.
+- [ ] Fit selection and fit canvas work from the zoom controls (bottom left), and the map button there shows and hides the map.
 - [ ] Collapse and reopen both side panels.
 - [ ] Autosave progresses unsaved → saving → saved. Refresh restores the scene exactly.
 - [ ] Simulated offline mode displays offline, prevents generation, preserves edits locally in the mounted editor, and resumes save after reconnect.

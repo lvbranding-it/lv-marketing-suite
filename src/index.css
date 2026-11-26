@@ -250,8 +250,16 @@
   backdrop-filter: blur(16px);
 }
 
-.creative-toolbar { left: 14px; display: flex; flex-direction: column; }
-.creative-toolbar--open { width: 154px; }
+/* Sized to its tools rather than stretched to the AI bar: a full-height slab
+   read as one more panel competing with the canvas. */
+.creative-toolbar { left: 14px; bottom: auto; max-height: calc(100% - 100px); display: flex; flex-direction: column; }
+.creative-toolbar--open { width: 172px; }
+.creative-toolbar__heading { padding: 4px 6px 8px; color: rgba(255,255,255,.35); font-size: 10px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.creative-toolbar__divider { height: 1px; margin: 8px 2px; background: rgba(255,255,255,.08); }
+
+/* The things you add, as tiles two to a row: half the height of a list. */
+.creative-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.creative-tool-grid .creative-tool-button { flex-direction: column; justify-content: center; gap: 5px; min-height: 54px; padding: 8px 4px; font-size: 10.5px; line-height: 1.2; text-align: center; text-wrap: balance; }
 
 /*
  * The UGC group nearly triples the tool list, and the rail is a fixed height
@@ -274,8 +282,18 @@
   background-color: rgba(255,255,255,.18);
 }
 .creative-toolbar > div::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.3); }
-.creative-inspector { right: 14px; }
-.creative-inspector--open { width: min(360px, calc(100vw - 28px)); }
+/* Like the toolbar, as tall as what it shows: an empty Object tab no longer
+   holds a full-height panel over the canvas. Long tabs scroll inside it. */
+.creative-inspector { right: 14px; bottom: auto; max-height: calc(100% - 100px); display: flex; flex-direction: column; }
+.creative-inspector:not(.creative-inspector--open) { height: 46px; }
+.creative-inspector__scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+}
+.creative-inspector--open { width: min(324px, calc(100vw - 28px)); }
 
 .creative-panel-toggle {
   position: absolute;
@@ -347,11 +365,11 @@
   display: flex;
   transform: translateX(-50%);
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid rgba(255,255,255,.1);
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgba(35,31,32,.96);
-  padding: 6px 8px;
+  padding: 6px;
   box-shadow: 0 12px 38px rgba(0,0,0,.3);
 }
 
@@ -884,8 +902,8 @@
 .creative-exporting .creative-shape--generation .creative-shape__body { display: none !important; }
 .creative-exporting .creative-shape__image { height: 100%; object-fit: contain; }
 
-.creative-canvas-stage:has(.creative-toolbar--open) .react-flow__panel.react-flow__controls { left: 180px; }
-.creative-canvas-stage:has(.creative-inspector--open) .react-flow__panel.react-flow__minimap { right: 386px; }
+.creative-canvas-stage:has(.creative-toolbar--open) .react-flow__panel.react-flow__controls { left: 198px; }
+.creative-canvas-stage:has(.creative-inspector--open) .react-flow__panel.react-flow__minimap { right: 350px; }
 
 /* ── Workspace document ───────────────────────────────────────────────────────
    The page body is one rich document (prose-sm). These rules fit the typography
