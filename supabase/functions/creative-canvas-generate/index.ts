@@ -81,7 +81,9 @@ serve(async (req) => {
     // window those abandoned rows would occupy the concurrency allowance for
     // good and lock the user out of their own tool.
     const abandonedBefore = new Date(Date.now() - config.timeoutMs - 30_000).toISOString();
-    const { count: activeCount } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).in("status", ["queued", "processing"]).gte("updated_at", abandonedBefore);
+    // Video clips render at fal for minutes and have their own limit in
+    // `creative-canvas-video`; counted here they would block pictures and copy.
+    const { count: activeCount } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).neq("provider", "fal").in("status", ["queued", "processing"]).gte("updated_at", abandonedBefore);
     if ((activeCount ?? 0) >= config.maxConcurrent) return json({ error: "Maximum simultaneous generations reached", code: "RATE_LIMITED" }, 429);
     const minuteAgo = new Date(Date.now() - 60_000).toISOString();
     const { count: recentCount } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).gte("created_at", minuteAgo);

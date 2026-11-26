@@ -11,8 +11,18 @@ export interface CreativeNodeData extends Record<string, unknown> {
   assetId: string;
   assetUrl: string;
   assetAspectRatio?: number;
+  /** The generation a clip card is waiting on, kept so a reload can still finish it. */
+  generationId?: string;
   includeInContext: boolean;
   status: string;
+}
+
+/** The renderer-free extras a node keeps in the scene's `metadata`. */
+function nodeMetadata(data: CreativeNodeData) {
+  const metadata: Record<string, unknown> = {};
+  if (typeof data.assetAspectRatio === "number") metadata.assetAspectRatio = data.assetAspectRatio;
+  if (data.generationId) metadata.generationId = data.generationId;
+  return Object.keys(metadata).length ? metadata : undefined;
 }
 
 export type CreativeFlowNode = Node<CreativeNodeData, CreativeNodeType>;
@@ -75,6 +85,7 @@ export function sceneToFlow(scene: CreativeSceneDocument, assetUrls: ReadonlyMap
       assetId: node.assetId ?? "",
       assetUrl: node.assetId ? assetUrls.get(node.assetId) ?? "" : "",
       assetAspectRatio: typeof node.metadata?.assetAspectRatio === "number" ? node.metadata.assetAspectRatio : undefined,
+      generationId: typeof node.metadata?.generationId === "string" ? node.metadata.generationId : undefined,
       includeInContext: node.includeInContext,
       status: node.status,
     },
@@ -114,7 +125,7 @@ export function flowToScene(nodes: CreativeFlowNode[], edges: CreativeFlowEdge[]
       status: node.data.status,
       parentId: node.parentId,
       zIndex: node.zIndex,
-      metadata: typeof node.data.assetAspectRatio === "number" ? { assetAspectRatio: node.data.assetAspectRatio } : undefined,
+      metadata: nodeMetadata(node.data),
     })),
     edges: edges.map((edge): CreativeSceneEdge => ({
       id: edge.id,

@@ -62,12 +62,14 @@ describe("deviceName", () => {
 });
 
 describe("several parties", () => {
-  const later = "2026-11-14T12:00:00Z";
   it("counts signatures while waiting, and says when every party signed", () => {
     const signers = [{ signed_at: "2026-10-16T12:00:00Z" }, { signed_at: null }];
-    expect(stageDetail({ status: "viewed", expires_at: later, viewed_at: "x", signers })).toBe("1 of 2 signed");
-    expect(stageDetail({ status: "client_signed", expires_at: later, viewed_at: "x", signers })).toBe("Every party signed. Your signature completes it.");
-    expect(stageDetail({ status: "sent", expires_at: later, viewed_at: null, signers: [{ signed_at: null }] })).toBe("Not opened yet");
+    // The stage is read at a fixed moment: against today's date the link would
+    // eventually expire and the test would fail on the calendar alone.
+    const at = (doc: Parameters<typeof stageDetail>[0]) => stageDetail(doc, legalStage(doc, NOW));
+    expect(at({ status: "viewed", expires_at: later, viewed_at: "x", signers })).toBe("1 of 2 signed");
+    expect(at({ status: "client_signed", expires_at: later, viewed_at: "x", signers })).toBe("Every party signed. Your signature completes it.");
+    expect(at({ status: "sent", expires_at: later, viewed_at: null, signers: [{ signed_at: null }] })).toBe("Not opened yet");
   });
 
   it("finds a document by any party", () => {

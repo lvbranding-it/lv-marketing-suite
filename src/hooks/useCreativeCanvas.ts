@@ -1,8 +1,9 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrg } from "@/hooks/useOrg";
-import type { BrandContext, CreativeAspect, CreativeAsset, CreativeCanvasRecord, CreativeDecision, CreativeGeneration, CreativeOperation, CreativeProvider, ProviderStatus } from "@/lib/creative-canvas/types";
+import type { BrandContext, CreativeAspect, CreativeAsset, CreativeCanvasRecord, CreativeDecision, CreativeGeneration, CreativeOperation, CreativeProvider, ProviderStatus, VideoModelOption } from "@/lib/creative-canvas/types";
 import { sanitizeCreativeFilename, validateCreativeUpload } from "@/lib/creative-canvas/types";
 import { creativeFunctionError } from "@/lib/creative-canvas/function-error";
 
@@ -132,7 +133,11 @@ export function useUploadCreativeAsset(projectId?: string, orgId?: string) {
 }
 
 export function useCreativeGenerations(canvasId?: string) {
-  return useQuery({ queryKey: ["creative-generations", canvasId], enabled: !!canvasId, refetchInterval: (query) => (query.state.data as CreativeGeneration[] | undefined)?.some((item) => ["queued", "processing"].includes(item.status)) ? 2000 : false, queryFn: async () => {
+  return useQuery({ queryKey: ["creative-generations", canvasId], enabled: !!canvasId, refetchInterval: (query) => {
+    const active = ((query.state.data as CreativeGeneration[] | undefined) ?? []).filter((item) => ["queued", "processing"].includes(item.status));
+    // A clip renders for minutes; asking every 2 seconds would be thousands of reads for one video.
+    return !active.length ? false : active.some((item) => item.provider !== "fal") ? 2000 : 10_000;
+  }, queryFn: async () => {
     const { data, error } = await db.from("ai_generations").select("id,provider,model,operation,status,original_instruction,output_text,output_asset_id,estimated_cost_usd,duration_ms,error_message,created_at").eq("canvas_id", canvasId).order("created_at", { ascending: false }).limit(100); if (error) throw error; return data as CreativeGeneration[];
   }});
 }
@@ -149,6 +154,53 @@ export function useGenerateCreative() {
   return useMutation({ mutationFn: async (request: { projectId: string; canvasId: string; orgId: string; operation: CreativeOperation; instruction: string; provider: CreativeProvider; idempotencyKey: string; selectedNodes: unknown[]; brandContext?: BrandContext; referenceAssetIds?: string[]; language?: "en" | "es"; placement?: { x: number; y: number }; aspect?: CreativeAspect; series?: { id: string; label?: string; index?: number; total?: number }; command?: { commandId: string; trigger: string; values: Record<string, unknown> } }) => {
     const { data, error } = await supabase.functions.invoke("creative-canvas-generate", { body: request }); if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error); return data as { generation: CreativeGeneration; asset?: CreativeAsset; budget?: { monthTotalUsd: number; softLimitUsd: number; warning: boolean } };
   }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); queryClient.invalidateQueries({ queryKey: ["creative-assets", variables.projectId] }); } });
+}
+
+export interface VideoCatalog {
+  enabled: boolean;
+  maxSeconds: number;
+  models: VideoModelOption[];
+  budget: { spentUsd: number; pendingUsd: number; softLimitUsd: number };
+}
+
+/** The video models, and this month's Canvas spend so the cost can be weighed before it is spent. */
+export function useVideoModels(projectId?: string, orgId?: string, enabled = true) {
+  return useQuery({ queryKey: ["creative-video-models", projectId], enabled: !!projectId && !!orgId && enabled, staleTime: 15_000, retry: false, queryFn: async () => {
+    const { data, error } = await supabase.functions.invoke("creative-canvas-video", { body: { action: "models", projectId, orgId } });
+    if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error); return data as VideoCatalog;
+  }});
+}
+
+export interface AnimateRequest {
+  projectId: string; canvasId: string; orgId: string; sourceAssetId: string;
+  model: string; shot: string; dialogue?: string; speaker?: string;
+  durationSeconds: number; resolution: string; audio: boolean; idempotencyKey: string;
+}
+
+/** Queues a clip at fal. It returns at once; the clip arrives minutes later. */
+export function useAnimateImage() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: async (request: AnimateRequest) => {
+    const { data, error } = await supabase.functions.invoke("creative-canvas-video", { body: { action: "submit", ...request } });
+    if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error); return data as { generation: CreativeGeneration; estimateUsd?: number };
+  }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); queryClient.invalidateQueries({ queryKey: ["creative-video-models", variables.projectId] }); } });
+}
+
+/**
+ * While a clip renders, asks the server every 20 seconds to finish it.
+ *
+ * fal calls the server back when a clip is done; this covers a callback that
+ * never arrived. The server asks fal itself, so asking often costs nothing.
+ */
+export function useVideoJobChecks(canvas: Pick<CreativeCanvasRecord, "id" | "project_id" | "org_id"> | undefined, active: boolean) {
+  const canvasId = canvas?.id; const projectId = canvas?.project_id; const orgId = canvas?.org_id;
+  useEffect(() => {
+    if (!canvasId || !active) return;
+    const check = () => { void supabase.functions.invoke("creative-canvas-video", { body: { action: "check", canvasId, projectId, orgId } }); };
+    check();
+    const timer = window.setInterval(check, 20_000);
+    return () => window.clearInterval(timer);
+  }, [active, canvasId, orgId, projectId]);
 }
 
 export function useCreateDecision() {

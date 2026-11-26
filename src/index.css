@@ -401,8 +401,14 @@
   flex: 0 0 auto;
   object-fit: contain;
 }
+.creative-shape--video .creative-shape__image { height: auto; flex: 0 0 auto; object-fit: contain; background: #171415; }
+.creative-shape__rendering { display: flex; min-height: 120px; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 12px 12px 0; border-radius: 8px; background: #231f20; padding: 14px; color: rgba(255,255,255,.78); font-size: 11px; line-height: 1.45; text-align: center; }
+.creative-shape__rendering strong { color: #fff; font-size: 12px; font-weight: 600; }
+.creative-shape__rendering--failed { background: #f7e9ec; color: #7e1930; }
+.creative-shape__rendering--failed strong { color: #7e1930; }
 .creative-shape--image .creative-shape__body,
-.creative-shape--reference .creative-shape__body {
+.creative-shape--reference .creative-shape__body,
+.creative-shape--video .creative-shape__body {
   min-height: 48px;
   max-height: 48px;
   flex: 0 0 48px;

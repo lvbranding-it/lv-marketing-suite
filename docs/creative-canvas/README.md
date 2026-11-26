@@ -120,6 +120,30 @@ Estimated prices live in `config.ts` as one updateable table and are never used 
 - `CREATIVE_CANVAS_PROVIDER_TIMEOUT_MS`: provider timeout.
 - `CREATIVE_CANVAS_MAX_UPLOAD_MB`: operational configuration; keep it aligned with the bucket migration.
 
+## Video clips (fal)
+
+Select one picture on the canvas and press **Animate** in the selection bar. The dialog offers the video models, the length (5, 8, 10 or 15 seconds), the resolution, sound, an optional spoken line, and shows the estimated cost on the Generate button before anything runs. A clip card appears beside the picture at once, joined to it by a made-from arrow, and plays the clip when it is ready (usually 2 to 6 minutes). A clip takes the picture's shape: a vertical picture makes a vertical clip.
+
+How it runs:
+
+- `creative-canvas-video` is the only gateway to fal. `models` lists the catalog and this month's spend; `submit` checks the caller can edit the project, the per-minute limit, the open-clip limit and the monthly budget (spent plus clips still rendering plus this one), records an `ai_generations` row (`provider = 'fal'`, `operation = 'generate_video'`, the estimate in `estimated_cost_usd`), and queues the job at `queue.fal.run` with a three-hour signed link to the picture.
+- fal calls the function back when the job ends, at an address carrying the generation id and an HMAC of it. The page also sends `check` every 20 seconds while a clip renders. Either way the call is only a nudge: the function asks fal itself, with `FAL_KEY`, whether the job is done, and downloads the clip from the result fal returns, so a forged callback cannot plant a file. A claim on the row (`job_claimed_at`) lets one finisher through at a time.
+- The clip is checked to be an MP4, stored at `org/project/generated/<generation id>.mp4` in the private bucket (a retry overwrites rather than duplicating), registered as a `creative_assets` row whose parent is the picture, and charged once to `ai_usage_ledger` (`usage_type = 'video_generation'`, quantity in seconds). Refusals and failed jobs are not charged.
+- fal is asked to keep its own copy for 30 days. Once the clip's address is known it is saved on the job, so a failed copy can be retried after fal's one-hour result window. A job still unfinished after three hours is cancelled and marked failed.
+
+The model catalog, its fal endpoints, fields and per-second prices live in `supabase/functions/_shared/creative-canvas/video-models.ts`. Add or retire a model there; the dialog reads the catalog from the server, and `src/lib/creative-canvas/video.ts` works the price on the button from the same figures (a test keeps the two identical).
+
+Setup:
+
+```bash
+supabase secrets set FAL_KEY=...
+supabase secrets set CREATIVE_CANVAS_MAX_VIDEO_JOBS=4   # optional: clips rendering at once per organization
+```
+
+Deploy in this order: `supabase/migrations/20261125120000_creative_canvas_video.sql` (fal provider, job columns, MP4/MP3/WAV assets, bucket up to 300 MB) → `creative-canvas-video` and `creative-canvas-generate` → frontend. The project-wide Storage upload limit (Supabase dashboard, Storage, Settings) also caps every bucket: long 1080p clips can approach a 50 MB limit, so raise it if clips fail with "over the Storage upload limit".
+
+Clips use the same monthly soft budget as the rest of Canvas (`CREATIVE_CANVAS_MONTHLY_BUDGET_USD`, default $100). A 5-second Kling 4.0 clip at 1080p is about $1.18; a 15-second Seedance 2.5 clip at 1080p is about $17.46.
+
 ## Local setup
 
 1. Run `npm install`.
@@ -159,7 +183,7 @@ Deploy in this order: reconciled/additive migration → bucket policies → Edge
 - React Flow Community provides the viewport, selection, edges, resize handles, controls, and minimap. LV-owned code provides semantic nodes, grouping, ordering, duplicate/copy/paste/delete, undo/redo, persistence, and selection export.
 - Export is client-side at visible 2× quality. PDF wraps the lossless PNG render; a server rendering service is future work.
 - Structured decisions and version tables are implemented. The first UI surfaces generation lineage/usage but a full visual parent-comparison slider and restore UI remain phase two.
-- No public client portal, video, masking, advanced vector editing, Figma/Adobe sync, autonomous agents, billing, marketplace, or mobile app is included.
+- Video is image-to-clip only: no script, characters, fixed voices, stitching or editing export yet. No public client portal, masking, advanced vector editing, Figma/Adobe sync, autonomous agents, billing, marketplace, or mobile app is included.
 
 ## Recommended phase two
 

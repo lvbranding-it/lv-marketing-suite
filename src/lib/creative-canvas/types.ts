@@ -1,6 +1,9 @@
 export const CREATIVE_NODE_TYPES = [
   "text", "image", "reference", "brand_context", "creative_direction",
   "palette", "typography", "conversation", "decision", "export_frame", "generation",
+  // A clip animated from a picture. Not artwork: it is never sent to an image
+  // model or flattened into a picture export.
+  "video",
   // UGC production blocks. A UGC campaign has its own vocabulary — a hook bank
   // is not a text card, and a usage-rights record is not a note — and naming
   // them is what lets a command find the right one and a person read a canvas.
@@ -34,7 +37,8 @@ export interface CreativeAsset {
   org_id: string;
   storage_path: string;
   original_filename: string;
-  mime_type: "image/png" | "image/jpeg" | "image/webp";
+  /** Clips are made by the server only; uploads stay pictures (see validateCreativeUpload). */
+  mime_type: "image/png" | "image/jpeg" | "image/webp" | "video/mp4" | "audio/mpeg" | "audio/wav";
   file_size: number;
   width: number | null;
   height: number | null;
@@ -72,9 +76,10 @@ export interface BrandContext {
 
 export interface CreativeGeneration {
   id: string;
-  provider: Exclude<CreativeProvider, "auto">;
+  /** fal runs the video models; it is never a choice in the AI bar. */
+  provider: Exclude<CreativeProvider, "auto"> | "fal";
   model: string;
-  operation: CreativeOperation;
+  operation: CreativeOperation | "generate_video";
   status: "draft" | "queued" | "processing" | "completed" | "failed" | "cancelled";
   original_instruction: string;
   output_text: string | null;
@@ -92,6 +97,20 @@ export interface ProviderStatus {
   textModel?: string;
   imageModel?: string;
 }
+
+/** A video model, as `creative-canvas-video` describes it. Prices are US dollars per second. */
+export interface VideoModelOption {
+  id: string;
+  label: string;
+  description: string;
+  caveat: string | null;
+  durations: number[];
+  resolutions: string[];
+  audio: "always" | "optional" | "none";
+  prices: Record<string, { withAudio: number; withoutAudio: number }>;
+}
+
+export const isVideoAsset = (asset: Pick<CreativeAsset, "mime_type">) => asset.mime_type === "video/mp4";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];

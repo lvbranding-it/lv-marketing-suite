@@ -470,6 +470,11 @@ verify_jwt = false
 [functions.email-unsubscribe]
 verify_jwt = false
 
+[functions.creative-canvas-video]
+# fal calls this back when a clip is done, without a Supabase JWT. The function
+# checks the user's session for every action, and the callback's signed job id.
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
