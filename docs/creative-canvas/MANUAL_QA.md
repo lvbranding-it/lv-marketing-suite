@@ -42,6 +42,7 @@ Use synthetic or approved test assets. Never place confidential client work in p
 - [ ] Provider timeout/error preserves a failed record with retry-relevant details.
 - [ ] Text output is placed as editable content. Image output is private, versioned, and placed without base64 in the database.
 - [ ] Image edit and branched variation preserve the parent asset.
+- [ ] A Character card selected alone shows Animate; the dialog offers only Kling 4.0, a Shape choice, and a clip card lands beside the sheet. A picture with its sheet connected says Kling 4.0 holds the character to the sheet.
 
 ## Decisions, usage, and export
 

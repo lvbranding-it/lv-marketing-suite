@@ -1,4 +1,5 @@
-// Animates a picture on a canvas into a video clip, through fal.
+// Animates a picture on a canvas into a video clip, through fal; or, for a
+// model that can, makes a clip around characters from their sheets alone.
 //
 // A clip takes minutes, so nothing waits for it. `submit` checks the budget,
 // queues the job at fal and returns. fal calls this function back when the
@@ -7,13 +8,14 @@
 // the function asks fal itself, with the key, whether the job is done and
 // downloads the clip from the result fal gives it, so a forged callback
 // cannot plant a file. The clip is copied into the private Canvas bucket,
-// registered as an asset made from the picture, and charged to the ledger.
+// registered as an asset made from the picture (or the first sheet), and
+// charged to the ledger.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { estimateCost, readCreativeCanvasConfig, routeProvider } from "../_shared/creative-canvas/config.ts";
 import { createProvider } from "../_shared/creative-canvas/providers.ts";
-import { MAX_CHARACTERS, MAX_SHOTS, MAX_VIDEO_SECONDS, estimateVideoCost, hasAudio, shotPrompt, videoCatalog, videoModel, videoRequestProblem, withCharacterElements, type VideoResolution, type VideoShot } from "../_shared/creative-canvas/video-models.ts";
+import { MAX_CHARACTERS, MAX_SHOTS, MAX_VIDEO_SECONDS, VIDEO_ASPECTS, estimateVideoCost, hasAudio, introduceCharacters, shotPrompt, videoCatalog, videoEndpoint, videoModel, videoRequestProblem, withCharacterElements, type VideoAspect, type VideoResolution, type VideoShot } from "../_shared/creative-canvas/video-models.ts";
 import { APPROACH_GUIDES, DIRECTION_SYSTEM, MAX_FRAMES, VIDEO_APPROACHES, directionPrompt, parseDirection, type DirectionInput, type ShotMode, type VideoApproach } from "../_shared/creative-canvas/video-direction.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
@@ -222,12 +224,17 @@ function readDirectionRequest(body: any): string | { input: Omit<DirectionInput,
   if (!model.durations.includes(durationSeconds)) return `${model.label} makes clips of ${model.durations.join(", ")} seconds here`;
   if (body.mode === "multishot" && !model.multiShot) return `${model.label} makes one shot per clip`;
   const frames: any[] = Array.isArray(body.frames) ? body.frames : [];
-  if (!frames.length || frames.length > MAX_FRAMES || frames.some((frame) => !text(frame?.title ?? "", 200) || !text(frame?.notes ?? "", 2000))) return `Choose 1 to ${MAX_FRAMES} pictures`;
-  if (body.mode === "frames" ? frames.length < 2 : frames.length !== 1) return body.mode === "frames" ? "A storyboard needs at least two frames" : "Choose one picture";
+  if (frames.length > MAX_FRAMES || frames.some((frame) => !text(frame?.title ?? "", 200) || !text(frame?.notes ?? "", 2000))) return `Choose 1 to ${MAX_FRAMES} pictures`;
   const characters: any[] = Array.isArray(body.characters) ? body.characters : [];
   if (characters.length > MAX_CHARACTERS + 1 || characters.some((character) => !text(character?.name, 80) || !character.name.trim() || !text(character?.notes ?? "", 2000))) return "Name each character, up to four";
   const sheets = characters.filter((character) => character.hasSheet === true).length;
   if (sheets > MAX_CHARACTERS) return `Use up to ${MAX_CHARACTERS} character sheets`;
+  // No picture: the clip starts from the character sheets alone.
+  if (!frames.length) {
+    if (!sheets) return `Choose 1 to ${MAX_FRAMES} pictures, or a character sheet`;
+    if (!model.fromCharacters) return `${model.label} needs a picture to start from`;
+    if (body.mode === "frames") return "A storyboard needs at least two frames";
+  } else if (body.mode === "frames" ? frames.length < 2 : frames.length !== 1) return body.mode === "frames" ? "A storyboard needs at least two frames" : "Choose one picture";
   const notes: any[] = Array.isArray(body.notes) ? body.notes : [];
   if (notes.length > 12 || notes.some((note) => !text(note?.type, 40) || !text(note?.title ?? "", 200) || !text(note?.text, 3000))) return "Too many canvas notes";
   const images: any[] = Array.isArray(body.images) ? body.images : [];
@@ -334,7 +341,7 @@ serve(async (req) => {
       const { data: generation, error: insertError } = await db.from("ai_generations").insert({
         project_id: body.projectId, canvas_id: body.canvasId, org_id: body.orgId, user_id: auth.user.id,
         provider: providerConfig.id, model: providerConfig.textModel, operation: "direct_video", status: "processing",
-        original_instruction: `${APPROACH_GUIDES[input.approach].label} · ${input.mode} · ${input.frames.length} picture${input.frames.length === 1 ? "" : "s"}`,
+        original_instruction: `${APPROACH_GUIDES[input.approach].label} · ${input.mode} · ${input.frames.length ? `${input.frames.length} picture${input.frames.length === 1 ? "" : "s"}` : "from character sheets"}`,
         system_instructions: DIRECTION_SYSTEM, enhanced_prompt: prompt,
         normalized_request: { operation: "direct_video", approach: input.approach, mode: input.mode, model: request.modelId, durationSeconds: input.durationSeconds, audio: input.audio, language: input.language },
         context_manifest: { frames: input.frames.length, characters: input.characters.length, notes: input.notes.map((note) => note.title), brandFields: Object.keys(brand) },
@@ -354,7 +361,8 @@ serve(async (req) => {
       return json({ direction, costUsd: cost });
     }
 
-    if (!UUID.test(body.sourceAssetId)) return json({ error: "Choose a picture on the canvas to animate" }, 400);
+    // No picture means the clip starts from the character sheets alone.
+    if (body.sourceAssetId != null && !UUID.test(body.sourceAssetId)) return json({ error: "Choose a picture on the canvas to animate" }, 400);
     const { data: existing } = await db.from("ai_generations").select(GENERATION_FIELDS).eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).maybeSingle();
     if (existing) return json({ generation: existing, replayed: true });
     if (!falKey) return json({ error: "Video is not connected yet. Add the FAL_KEY secret to the Supabase project.", code: "PROVIDER_UNAVAILABLE" }, 503);
@@ -363,6 +371,8 @@ serve(async (req) => {
     const audio = model ? hasAudio(model, body.audio === true) : false;
     const resolution = body.resolution as VideoResolution;
     const durationSeconds = Number(body.durationSeconds);
+    const fromPicture = body.sourceAssetId != null;
+    const aspectRatio = !fromPicture && VIDEO_ASPECTS.includes(body.aspectRatio) ? body.aspectRatio as VideoAspect : undefined;
     const approach = VIDEO_APPROACHES.includes(body.approach) ? body.approach as VideoApproach : null;
     const sequence = body.sequence && text(body.sequence.id, 80) && Number.isInteger(body.sequence.step) && Number.isInteger(body.sequence.total) && body.sequence.step >= 1 && body.sequence.step <= body.sequence.total && body.sequence.total <= MAX_FRAMES
       ? { id: body.sequence.id, step: body.sequence.step, total: body.sequence.total } : null;
@@ -389,12 +399,21 @@ serve(async (req) => {
       if (!text(body.shot, 2000) || !body.shot.trim()) return json({ error: "Describe what happens in the shot, in under 2,000 characters" }, 400);
       prompt = lineFor(body);
     }
-    const problem = videoRequestProblem(model, { prompt, durationSeconds, resolution, audio, shots, characterUrls: characters.map(() => "") });
+    if (!fromPicture) {
+      const introduced = introduceCharacters(shots ? shots.map((shot) => shot.prompt) : [prompt], names.length);
+      if (shots) shots = shots.map((shot, index) => ({ ...shot, prompt: introduced[index] }));
+      else prompt = introduced[0];
+    }
+    // Stand-ins for the links, which are only made once the request is known to be sound.
+    const problem = videoRequestProblem(model, { imageUrl: fromPicture ? "" : undefined, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls: characters.map(() => "") });
     if (problem || !model) return json({ error: problem ?? "Choose a video model" }, 400);
+    const endpoint = videoEndpoint(model, { characterUrls: characters.map(() => "") });
 
-    const { data: source } = await db.from("creative_assets").select("id, storage_path, mime_type")
-      .eq("id", body.sourceAssetId).eq("project_id", body.projectId).is("deleted_at", null).maybeSingle();
-    if (!source || !String(source.mime_type).startsWith("image/")) return json({ error: "That picture is no longer available" }, 404);
+    const { data: source } = fromPicture
+      ? await db.from("creative_assets").select("id, storage_path, mime_type")
+        .eq("id", body.sourceAssetId).eq("project_id", body.projectId).is("deleted_at", null).maybeSingle()
+      : { data: null };
+    if (fromPicture && (!source || !String(source.mime_type).startsWith("image/"))) return json({ error: "That picture is no longer available" }, 404);
     const sheetIds = characters.map((character) => character.assetId);
     const { data: sheets } = sheetIds.length
       ? await db.from("creative_assets").select("id, storage_path, mime_type").eq("project_id", body.projectId).is("deleted_at", null).in("id", sheetIds)
@@ -419,11 +438,12 @@ serve(async (req) => {
 
     const { data: generation, error: insertError } = await db.from("ai_generations").insert({
       project_id: body.projectId, canvas_id: body.canvasId, org_id: body.orgId, user_id: auth.user.id,
-      provider: "fal", model: model.endpoint, operation: "generate_video", status: "queued",
+      provider: "fal", model: endpoint, operation: "generate_video", status: "queued",
       original_instruction: (shots ? body.shots.map((shot: any) => String(shot.shot).trim()).join(" / ") : String(body.shot).trim()).slice(0, 4000),
       enhanced_prompt: shots ? shots.map((shot, index) => `Shot ${index + 1} (${shot.durationSeconds}s): ${shot.prompt}`).join("\n\n") : prompt,
-      normalized_request: { operation: "generate_video", model: model.id, approach, durationSeconds, resolution, audio, shots: shots?.length ?? null, characters: names, sequence, sourceAssetId: source.id },
-      reference_asset_ids: [source.id, ...sheetIds], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
+      normalized_request: { operation: "generate_video", model: model.id, approach, durationSeconds, resolution, audio, shots: shots?.length ?? null, characters: names, sequence, sourceAssetId: source?.id ?? null, aspectRatio: aspectRatio ?? null },
+      // The clip is registered as made from the first of these: the picture, or the first sheet.
+      reference_asset_ids: [...(source ? [source.id] : []), ...sheetIds], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
     }).select("id").single();
     if (insertError?.code === "23505") {
       const { data: replay } = await db.from("ai_generations").select(GENERATION_FIELDS).eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).single();
@@ -437,14 +457,14 @@ serve(async (req) => {
       if (!signed?.signedUrl) throw Object.assign(new Error("The pictures could not be shared with fal"), { code: "SOURCE_LINK_FAILED" });
       return signed.signedUrl as string;
     };
-    const imageUrl = await signedLink(source.storage_path);
+    const imageUrl = source ? await signedLink(source.storage_path) : undefined;
     // In the characters' order, so @Element1 is the first character named.
     const sheetById = new Map<string, string>((sheets ?? []).map((sheet: any) => [sheet.id, sheet.storage_path]));
     const characterUrls = await Promise.all(sheetIds.map((id) => signedLink(sheetById.get(id)!)));
     const callback = `${supabaseUrl}/functions/v1/creative-canvas-video?webhook=${generation.id}.${await webhookSignature(serviceKey, generation.id)}`;
-    const submitted = await falRequest(`${FAL_QUEUE}${model.endpoint}?fal_webhook=${encodeURIComponent(callback)}`, falKey, {
+    const submitted = await falRequest(`${FAL_QUEUE}${endpoint}?fal_webhook=${encodeURIComponent(callback)}`, falKey, {
       method: "POST",
-      body: JSON.stringify(model.input({ imageUrl, prompt, durationSeconds, resolution, audio, shots, characterUrls })),
+      body: JSON.stringify(model.input({ imageUrl, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls })),
       headers: { "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: FAL_KEEP_SECONDS }) },
     });
     if (!submitted.ok) {
@@ -456,7 +476,7 @@ serve(async (req) => {
     }
     const { data: started } = await db.from("ai_generations").update({
       status: "processing", provider_request_id: requestId, job_checked_at: new Date().toISOString(),
-      provider_job: { endpoint: model.endpoint, requestId, statusUrl, responseUrl, cancelUrl: onFalQueue(cancelUrl) ? cancelUrl : null },
+      provider_job: { endpoint, requestId, statusUrl, responseUrl, cancelUrl: onFalQueue(cancelUrl) ? cancelUrl : null },
     }).eq("id", generation.id).select(GENERATION_FIELDS).single();
     return json({ generation: started, estimateUsd });
   } catch (error) {

@@ -174,7 +174,11 @@ export function useVideoModels(projectId?: string, orgId?: string, enabled = tru
 export interface AnimateShot { shot: string; dialogue?: string; speaker?: string; durationSeconds: number }
 
 export interface AnimateRequest {
-  projectId: string; canvasId: string; orgId: string; sourceAssetId: string;
+  projectId: string; canvasId: string; orgId: string;
+  /** The picture the clip starts from; absent when it starts from the character sheets alone. */
+  sourceAssetId?: string;
+  /** The clip's shape, when there is no picture to set it. */
+  aspectRatio?: string;
   model: string; durationSeconds: number; resolution: string; audio: boolean; idempotencyKey: string;
   approach: string;
   /** One shot: its direction and line. */

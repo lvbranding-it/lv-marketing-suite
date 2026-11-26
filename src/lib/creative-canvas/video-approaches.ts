@@ -19,27 +19,39 @@ export interface ApproachOption {
   durationSeconds: number;
   /** Each clip's length when a storyboard makes one clip per frame. */
   frameSeconds: number;
+  /** The clip's shape when it starts from character sheets, with no picture to set it. */
+  shape: VideoShape;
 }
+
+/** Matches `VideoAspect` in the server's video-models module. */
+export type VideoShape = "16:9" | "9:16" | "1:1";
+
+export const VIDEO_SHAPES: Array<{ value: VideoShape; label: string; ratio: number }> = [
+  { value: "16:9", label: "Landscape", ratio: 16 / 9 },
+  { value: "9:16", label: "Vertical", ratio: 9 / 16 },
+  { value: "1:1", label: "Square", ratio: 1 },
+];
 
 export const VIDEO_APPROACHES: ApproachOption[] = [
   {
     id: "ugc", label: "UGC product",
     description: "A creator on a phone shows the product and talks to camera. Handheld, natural light, a hook up front.",
-    singleMode: "single", model: "kling-4", durationSeconds: 10, frameSeconds: 5,
+    singleMode: "single", model: "kling-4", durationSeconds: 10, frameSeconds: 5, shape: "9:16",
   },
   {
     id: "storyboard", label: "Storyboard",
     description: "Shots that tell one story with the same characters, for a commercial or social.",
-    singleMode: "multishot", model: "kling-4", durationSeconds: 10, frameSeconds: 5,
+    singleMode: "multishot", model: "kling-4", durationSeconds: 10, frameSeconds: 5, shape: "16:9",
   },
   {
     id: "commercial", label: "Commercial ad",
     description: "Polished and cinematic: controlled camera moves, crafted light, the product as the hero.",
-    singleMode: "single", model: "kling-4", durationSeconds: 8, frameSeconds: 5,
+    singleMode: "single", model: "kling-4", durationSeconds: 8, frameSeconds: 5, shape: "16:9",
   },
 ];
 
 export const approachOption = (id: VideoApproach) => VIDEO_APPROACHES.find((item) => item.id === id) ?? VIDEO_APPROACHES[0];
+export const shapeRatio = (shape: VideoShape | undefined) => VIDEO_SHAPES.find((item) => item.value === shape)?.ratio ?? 16 / 9;
 
 /** A card on the canvas, as the Animate dialog needs it. */
 export interface AnimateCard {

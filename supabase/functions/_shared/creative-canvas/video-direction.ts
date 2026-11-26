@@ -92,6 +92,7 @@ export const maxShotsFor = (totalSeconds: number) => Math.max(2, Math.min(5, Mat
 export const DIRECTION_SYSTEM = [
   "You are a commercial film director writing shot directions for an image-to-video model (such as Kling or Seedance).",
   "Each clip starts from a supplied picture: the picture already fixes the look, the people, the product and the setting. Direct what moves and changes from that first frame; name the subject and its key visible details briefly so the model keeps them.",
+  "When there is no starting picture, the clip is generated around the characters from their reference sheets alone: establish the setting, the framing and the light yourself, and name the characters in every shot.",
   "For every shot specify, in concrete present-tense visual language: shot size and camera movement with its speed; the subject's action beat by beat across the shot's length; facial performance; what moves in the environment; light and colour continuity; and sound.",
   "Fit the action to the time: one clear beat for a short shot, never a whole story in five seconds.",
   "Never invent product claims, prices, offers or facts. Use only what the brand context and canvas notes state. Do not add on-screen text, captions, subtitles, logos or watermarks unless the notes ask for them.",
@@ -110,12 +111,15 @@ export function directionPrompt(input: DirectionInput) {
   lines.push(`APPROACH: ${guide.label}. ${guide.guide}`);
   lines.push(`VIDEO MODEL: ${input.modelLabel}.`);
 
+  const start = input.frames.length
+    ? "starts from image 1"
+    : "has no starting picture: it is generated around the characters from their reference sheets, so set the scene, the framing and the light";
   if (input.mode === "multishot") {
-    lines.push(`TASK: Plan ONE clip of ${input.durationSeconds} seconds that starts from image 1 and cuts between 2 and ${maxShotsFor(input.durationSeconds)} shots inside it. Shot durations are whole seconds of at least 2 and must add up to exactly ${input.durationSeconds}. Each shot continues from the one before.`);
+    lines.push(`TASK: Plan ONE clip of ${input.durationSeconds} seconds that ${start}, and cuts between 2 and ${maxShotsFor(input.durationSeconds)} shots inside it. Shot durations are whole seconds of at least 2 and must add up to exactly ${input.durationSeconds}. Each shot continues from the one before.`);
   } else if (input.mode === "frames") {
     lines.push(`TASK: Write one shot for each of the ${input.frames.length} frames, in order. Each frame becomes its own ${input.durationSeconds}-second clip that starts from that picture, and the clips play one after another as a single story: carry characters, wardrobe, props, light and screen direction from shot to shot.`);
   } else {
-    lines.push(`TASK: Write one shot of ${input.durationSeconds} seconds that starts from image 1.`);
+    lines.push(`TASK: Write one shot of ${input.durationSeconds} seconds that ${start}.`);
   }
 
   const lineLength = input.mode === "multishot" ? "about two words per second of its shot" : `at most ${wordsFor(input.durationSeconds)} words`;

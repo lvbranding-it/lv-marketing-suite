@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useDirectShots, useVideoModels } from "@/hooks/useCreativeCanvas";
 import { formatUsd, lowestPerSecond, videoEstimate, videoHasAudio } from "@/lib/creative-canvas/video";
-import { MAX_CHARACTER_SHEETS, VIDEO_APPROACHES, approachOption, evenShots, mergedShotLength, type AnimateCharacter, type AnimateNote, type ShotMode, type VideoApproach } from "@/lib/creative-canvas/video-approaches";
+import { MAX_CHARACTER_SHEETS, VIDEO_APPROACHES, VIDEO_SHAPES, approachOption, evenShots, mergedShotLength, type AnimateCharacter, type AnimateNote, type ShotMode, type VideoApproach, type VideoShape } from "@/lib/creative-canvas/video-approaches";
 import { visionImage } from "@/lib/creative-canvas/vision-image";
 
 export interface AnimateFrame { id: string; assetId: string; title: string; notes: string; imageUrl: string }
@@ -26,6 +26,8 @@ export interface AnimatePlan {
   shots: ShotDraft[];
   /** Sheets the model holds the characters to, when it can. */
   lockedCharacters: Array<{ assetId: string; name: string }>;
+  /** The clip's shape, when it starts from the character sheets with no picture. */
+  aspectRatio?: VideoShape;
 }
 
 const APPROACH_ICONS: Record<VideoApproach, typeof Smartphone> = { ugc: Smartphone, storyboard: Film, commercial: Gem };
@@ -51,6 +53,9 @@ function reshape(shots: ShotDraft[], mode: ShotMode, frames: number, durationSec
  * the cards connected to them, and drafts each shot as a director would; the
  * drafts are editable, and nothing goes to fal until Generate. Every choice
  * changes the price, so the total is on the button.
+ *
+ * With no pictures, only character sheets, the clip starts from the
+ * characters: a model that can builds the scene around them.
  */
 export default function AnimateDialog({
   open, onOpenChange, projectId, orgId, canvasId, defaultLanguage, frames, characters, notes, brandReady, onSubmit,
@@ -71,7 +76,9 @@ export default function AnimateDialog({
   const catalog = useVideoModels(projectId, orgId, open);
   const direct = useDirectShots();
   const several = frames.length > 1;
+  const fromCharacters = frames.length === 0;
   const [approach, setApproach] = useState<VideoApproach>("ugc");
+  const [shape, setShape] = useState<VideoShape>("16:9");
   const [singleMode, setSingleMode] = useState<"single" | "multishot">("single");
   const [modelId, setModelId] = useState("kling-4");
   const [durationSeconds, setDurationSeconds] = useState(10);
@@ -92,12 +99,15 @@ export default function AnimateDialog({
   const writeToken = useRef(0);
   const pictures = useRef(new Map<string, Promise<string>>());
 
-  const models = catalog.data?.models ?? [];
+  // Without a picture, only a model that can start from the characters.
+  const models = (catalog.data?.models ?? []).filter((item) => !fromCharacters || item.fromCharacters);
   const model = models.find((item) => item.id === modelId) ?? models[0];
   const mode: ShotMode = several ? "frames" : singleMode === "multishot" && model?.multiShot ? "multishot" : "single";
   const withSound = model ? videoHasAudio(model, audio) : false;
   const sheets = characters.filter((character) => character.assetId && character.imageUrl).slice(0, MAX_CHARACTER_SHEETS);
+  const sheetNames = sheets.map((character) => character.name).join(" and ");
   const locked = model?.characterLock ? sheets.map((character) => ({ assetId: character.assetId!, name: character.name })) : [];
+  const lockingModels = (catalog.data?.models ?? []).filter((item) => item.characterLock).map((item) => item.label);
   const autoKey = `${approach}|${mode}`;
 
   const applyApproach = (id: VideoApproach) => {
@@ -106,14 +116,15 @@ export default function AnimateDialog({
     setModelId(option.model);
     setSingleMode(option.singleMode);
     setDurationSeconds(several ? option.frameSeconds : option.durationSeconds);
+    setShape(option.shape);
     return option;
   };
 
-  // A new selection starts from its natural approach: several frames are a storyboard.
+  // A new selection starts from its natural approach: several frames, or characters alone, are a storyboard.
   const framesKey = frames.map((frame) => frame.id).join(",");
   useEffect(() => {
     if (!open) return;
-    const option = applyApproach(several ? "storyboard" : "ugc");
+    const option = applyApproach(several || fromCharacters ? "storyboard" : "ugc");
     const seconds = several ? option.frameSeconds : option.durationSeconds;
     setResolution("1080p"); setAudio(true); setLanguage(defaultLanguage);
     setShots(reshape([], several ? "frames" : option.singleMode, frames.length, seconds));
@@ -196,9 +207,10 @@ export default function AnimateDialog({
   const blocker = useMemo(() => {
     if (catalog.isError && !catalog.data) return catalog.error instanceof Error ? catalog.error.message : "The video models could not be loaded.";
     if (catalog.data && !catalog.data.enabled) return "Video is not connected yet. Add the FAL_KEY secret to the Supabase project, then open this again.";
+    if (catalog.data && !models.length) return "Starting a clip from a character sheet needs the latest Canvas video function. Deploy creative-canvas-video, then open this again.";
     if (overBudget && budget) return `${clips > 1 ? "These clips" : "This clip"} would pass this month's Canvas budget: ${formatUsd(committed)} of ${formatUsd(budget.softLimitUsd)} is already used or rendering.`;
     return null;
-  }, [budget, catalog.data, catalog.error, catalog.isError, clips, committed, overBudget]);
+  }, [budget, catalog.data, catalog.error, catalog.isError, clips, committed, models.length, overBudget]);
 
   const shotProblem = useMemo(() => {
     if (!model || writing) return null;
@@ -222,6 +234,7 @@ export default function AnimateDialog({
         approach, mode, model: model.id, durationSeconds, resolution, audio: withSound,
         shots: shots.map((shot) => (withSound ? shot : { ...shot, dialogue: "", speaker: "" })),
         lockedCharacters: locked,
+        aspectRatio: fromCharacters ? shape : undefined,
       }, (done, total) => setProgress({ done, total }));
     } catch (submitFailure) {
       setError(submitFailure instanceof Error ? submitFailure.message : "The clip could not be started.");
@@ -238,9 +251,11 @@ export default function AnimateDialog({
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] gap-5 overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? `Animate ${frames.length} frames` : "Animate this picture"}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? `Animate ${frames.length} frames` : fromCharacters ? `Make a clip with ${sheetNames || "this character"}` : "Animate this picture"}</DialogTitle>
           <DialogDescription>
-            Pick an approach and the shot writer drafts each shot from the {several ? "frames" : "picture"} and the cards connected to {several ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.
+            {fromCharacters
+              ? `Pick an approach and the shot writer drafts the scene around ${sheets.length > 1 ? "the characters" : "the character"} from ${sheets.length > 1 ? "their sheets" : "the sheet"} and the cards connected to ${sheets.length > 1 ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`
+              : `Pick an approach and the shot writer drafts each shot from the ${several ? "frames" : "picture"} and the cards connected to ${several ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -280,13 +295,13 @@ export default function AnimateDialog({
                       )}
                   </div>
                   {writing
-                    ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : "picture"}…</span>
+                    ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : fromCharacters ? (sheets.length > 1 ? "sheets" : "sheet") : "picture"}…</span>
                     : <Button type="button" size="sm" variant={writtenFor && writtenFor !== autoKey ? "default" : "outline"} className="h-8 text-xs" disabled={!model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}><RefreshCw size={12} className="mr-1.5" />{rewriteLabel}</Button>}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span>Reading</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/80">{several ? `${frames.length} frames` : "the picture"}</span>
+                  {!fromCharacters && <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/80">{several ? `${frames.length} frames` : "the picture"}</span>}
                   {characters.map((character) => (
                     <span key={character.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-foreground/80"><UserRound size={11} />{character.name}{character.assetId ? " · sheet" : ""}</span>
                   ))}
@@ -294,13 +309,15 @@ export default function AnimateDialog({
                   {notes.map((note, index) => <span key={`${note.title}-${index}`} className="max-w-48 truncate rounded-full bg-muted px-2 py-0.5 text-foreground/80">{note.title || note.type.replace(/_/g, " ")}</span>)}
                 </div>
                 {approach === "storyboard" && !sheets.length && (
-                  <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, connect their Character sheet to the frames.</p>
+                  <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, connect their Character sheet to the frames, or select it with them.</p>
                 )}
                 {sheets.length > 0 && model && (
                   <p className="text-[11px] leading-4 text-muted-foreground">
-                    {model.characterLock
-                      ? `${model.label} holds ${sheets.map((character) => character.name).join(" and ")} to ${sheets.length === 1 ? "the sheet" : "their sheets"} in every shot.`
-                      : `The writer describes ${sheets.map((character) => character.name).join(" and ")} from ${sheets.length === 1 ? "the sheet" : "their sheets"}. For a firmer lock on face and wardrobe, choose Kling 3.0 Pro.`}
+                    {fromCharacters
+                      ? `No picture to start from: ${model.label} builds the scene around ${sheetNames} from ${sheets.length === 1 ? "the sheet" : "their sheets"}, so the shots set the place, the framing and the light.`
+                      : model.characterLock
+                        ? `${model.label} holds ${sheetNames} to ${sheets.length === 1 ? "the sheet" : "their sheets"} in every shot.`
+                        : `The writer describes ${sheetNames} from ${sheets.length === 1 ? "the sheet" : "their sheets"}.${lockingModels.length ? ` For a firmer lock on face and wardrobe, choose ${lockingModels.join(" or ")}.` : ""}`}
                   </p>
                 )}
                 {summary && <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">{summary}</p>}
@@ -311,7 +328,7 @@ export default function AnimateDialog({
                     <div key={index} className="space-y-2 rounded-lg border p-3">
                       <div className="flex items-center gap-2.5">
                         {mode === "frames" && frames[index] && <img src={frames[index].imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
-                        {mode !== "frames" && index === 0 && frames[0] && <img src={frames[0].imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
+                        {mode !== "frames" && index === 0 && (frames[0]?.imageUrl ?? sheets[0]?.imageUrl) && <img src={frames[0]?.imageUrl ?? sheets[0]?.imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
                         <p className="min-w-0 flex-1 truncate text-xs font-semibold">
                           {shots.length > 1 ? `Shot ${index + 1}` : "The shot"}
                           {mode === "frames" && frames[index]?.title ? <span className="font-normal text-muted-foreground"> · {frames[index].title}</span> : null}
@@ -326,7 +343,7 @@ export default function AnimateDialog({
                         )}
                       </div>
                       <Textarea aria-label={shots.length > 1 ? `Shot ${index + 1} direction` : "Shot direction"} value={shot.prompt} disabled={writing} className="min-h-[84px] text-xs leading-5"
-                        placeholder={writing ? "" : "Camera, action beat by beat, light, sound. The picture already sets the look."}
+                        placeholder={writing ? "" : fromCharacters ? "Place, camera, action beat by beat, light, sound. Name the character." : "Camera, action beat by beat, light, sound. The picture already sets the look."}
                         onChange={(event) => updateShot(index, { prompt: event.target.value })} />
                       {withSound && (
                         <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
@@ -362,7 +379,20 @@ export default function AnimateDialog({
                     })}
                   </div>
                   {model && <p className="text-[11px] leading-4 text-muted-foreground">{model.description}{model.caveat && <span className="block pt-1 text-amber-700 dark:text-amber-400">{model.caveat}</span>}</p>}
+                  {fromCharacters && models.length > 0 && <p className="text-[11px] leading-4 text-muted-foreground">Only {models.map((item) => item.label).join(" and ")} can start a clip without a picture.</p>}
                 </div>
+
+                {fromCharacters && model && (
+                  <div className="space-y-2">
+                    <p className={settingLabel} id="animate-shape">Shape</p>
+                    <div role="radiogroup" aria-labelledby="animate-shape" className="grid grid-cols-3 gap-1">
+                      {VIDEO_SHAPES.map((option) => (
+                        <Button key={option.value} type="button" size="sm" role="radio" aria-checked={option.value === shape} aria-label={`${option.label}, ${option.value}`} disabled={busy}
+                          variant={option.value === shape ? "default" : "outline"} className="h-8 px-0 text-xs" title={option.value} onClick={() => setShape(option.value)}>{option.label}</Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {model && (
                   <div className="space-y-2">

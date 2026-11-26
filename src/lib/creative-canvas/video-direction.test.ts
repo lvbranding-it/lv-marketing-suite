@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DIRECTION_SYSTEM, balanceDurations, directionPrompt, parseDirection, type DirectionInput } from "../../../supabase/functions/_shared/creative-canvas/video-direction.ts";
-import { videoModel, videoRequestProblem, withCharacterElements } from "../../../supabase/functions/_shared/creative-canvas/video-models.ts";
+import { introduceCharacters, videoEndpoint, videoModel, videoRequestProblem, withCharacterElements } from "../../../supabase/functions/_shared/creative-canvas/video-models.ts";
 import { createAnthropicProvider, createGoogleProvider, createOpenAIProvider } from "../../../supabase/functions/_shared/creative-canvas/providers.ts";
 
 const base: DirectionInput = {
@@ -86,16 +86,65 @@ describe("multi-shot clips and character locks at fal", () => {
   });
 
   it("refuses shots that do not add up, multi-shot on Seedance, and locks on a model without them", () => {
-    expect(videoRequestProblem(kling4, { durationSeconds: 10, resolution: "1080p", shots })).toBeNull();
-    expect(videoRequestProblem(kling4, { durationSeconds: 8, resolution: "1080p", shots })).toMatch(/add up to 10 seconds; make them 8/);
-    expect(videoRequestProblem(videoModel("seedance-2.5"), { durationSeconds: 10, resolution: "1080p", shots })).toMatch(/one shot per clip/);
-    expect(videoRequestProblem(kling4, { prompt: "x", durationSeconds: 5, resolution: "1080p", characterUrls: ["s"] })).toMatch(/cannot hold characters/);
-    expect(videoRequestProblem(kling4, { durationSeconds: 10, resolution: "1080p", shots: [{ prompt: "x".repeat(513), durationSeconds: 10 }, { prompt: "y", durationSeconds: 0 }] })).toMatch(/513 characters/);
+    expect(videoRequestProblem(kling4, { imageUrl: "u", durationSeconds: 10, resolution: "1080p", shots })).toBeNull();
+    expect(videoRequestProblem(kling4, { imageUrl: "u", durationSeconds: 8, resolution: "1080p", shots })).toMatch(/add up to 10 seconds; make them 8/);
+    expect(videoRequestProblem(videoModel("seedance-2.5"), { imageUrl: "u", durationSeconds: 10, resolution: "1080p", shots })).toMatch(/one shot per clip/);
+    expect(videoRequestProblem(videoModel("seedance-2.5"), { imageUrl: "u", prompt: "x", durationSeconds: 5, resolution: "1080p", characterUrls: ["s"] })).toMatch(/cannot hold characters/);
+    expect(videoRequestProblem(kling4, { imageUrl: "u", durationSeconds: 10, resolution: "1080p", shots: [{ prompt: "x".repeat(513), durationSeconds: 10 }, { prompt: "y", durationSeconds: 0 }] })).toMatch(/513 characters/);
   });
 
   it("turns character names into @Element references, whole words only", () => {
     expect(withCharacterElements("Kaia Vire turns to José. kaia vire smiles; Josély waits.", ["Kaia Vire", "José"]))
       .toBe("@Element1 turns to @Element2. @Element1 smiles; Josély waits.");
+  });
+});
+
+describe("a clip made from character sheets", () => {
+  const kling4 = videoModel("kling-4")!;
+  const shots = [{ prompt: "Wide: @Element1 enters the café", durationSeconds: 4 }, { prompt: "Close-up: he smiles", durationSeconds: 6 }];
+
+  it("sends Kling 4.0 with sheets to reference-to-video, keeping the picture's shape when there is one", () => {
+    expect(videoEndpoint(kling4, {})).toBe("kling/v4/image-to-video");
+    expect(videoEndpoint(kling4, { characterUrls: ["sheet"] })).toBe("kling/v4/reference-to-video");
+    expect(videoEndpoint(videoModel("kling-3-pro")!, { characterUrls: ["sheet"] })).toBe("fal-ai/kling-video/v3/pro/image-to-video");
+    expect(kling4.input({ imageUrl: "u", prompt: "@Element1 waves", durationSeconds: 5, resolution: "1080p", audio: true, characterUrls: ["sheet"] })).toEqual({
+      start_image_url: "u", aspect_ratio: "auto", prompt: "@Element1 waves", duration: 5, resolution: "1080p",
+      elements: [{ frontal_image_url: "sheet", reference_image_urls: ["sheet"] }],
+    });
+  });
+
+  it("starts with no picture in the chosen shape", () => {
+    const input = kling4.input({ aspectRatio: "9:16", prompt: "", durationSeconds: 10, resolution: "720p", audio: true, shots, characterUrls: ["a", "b"] });
+    expect(input).toEqual({
+      aspect_ratio: "9:16", multi_prompt: [{ prompt: shots[0].prompt, duration: 4 }, { prompt: shots[1].prompt, duration: 6 }], duration: 10, resolution: "720p",
+      elements: [{ frontal_image_url: "a", reference_image_urls: ["a"] }, { frontal_image_url: "b", reference_image_urls: ["b"] }],
+    });
+    expect(input).not.toHaveProperty("start_image_url");
+  });
+
+  it("needs a sheet, a model that can start from one, and a shape", () => {
+    const request = { prompt: "@Element1 waves", durationSeconds: 5, resolution: "1080p" as const, aspectRatio: "16:9" as const, characterUrls: ["s"] };
+    expect(videoRequestProblem(kling4, request)).toBeNull();
+    expect(videoRequestProblem(kling4, { ...request, characterUrls: [] })).toMatch(/Choose a picture to animate, or a character sheet/);
+    expect(videoRequestProblem(videoModel("kling-3-pro"), request)).toMatch(/needs a picture to start from/);
+    expect(videoRequestProblem(kling4, { ...request, aspectRatio: undefined })).toMatch(/shape/);
+    // A picture, even before its link is made, needs no shape.
+    expect(videoRequestProblem(kling4, { ...request, imageUrl: "", aspectRatio: undefined })).toBeNull();
+  });
+
+  it("brings in a character no shot names, so the clip is not made without them", () => {
+    expect(introduceCharacters(["He walks in", "@Element2 waves"], 2)).toEqual(["Featuring @Element1. He walks in", "@Element2 waves"]);
+    expect(introduceCharacters(["@Element1 walks in"], 1)).toEqual(["@Element1 walks in"]);
+    expect(introduceCharacters(["@Element10 walks in"], 1)).toEqual(["Featuring @Element1. @Element10 walks in"]);
+    expect(introduceCharacters(["Rain on glass"], 0)).toEqual(["Rain on glass"]);
+  });
+
+  it("has the writer set the scene when there is no picture", () => {
+    const prompt = directionPrompt({ ...base, approach: "storyboard", mode: "multishot", durationSeconds: 10, frames: [], characters: [{ name: "John", notes: "Quiet, confident", hasSheet: true }] });
+    expect(prompt).toContain("has no starting picture");
+    expect(prompt).toContain("image 1: the reference sheet for John");
+    expect(prompt).not.toContain("starts from image 1");
+    expect(DIRECTION_SYSTEM).toContain("When there is no starting picture");
   });
 });
 

@@ -11,6 +11,9 @@
 
 export type VideoModelId = "kling-4" | "seedance-2.5" | "kling-3-pro";
 export type VideoResolution = "720p" | "1080p";
+/** A clip's shape when no starting picture sets it. */
+export type VideoAspect = "16:9" | "9:16" | "1:1";
+export const VIDEO_ASPECTS: VideoAspect[] = ["16:9", "9:16", "1:1"];
 
 export interface VideoShot {
   prompt: string;
@@ -18,8 +21,10 @@ export interface VideoShot {
 }
 
 export interface VideoRequest {
-  /** A link fal can download the starting picture from (a signed URL). */
-  imageUrl: string;
+  /** A link fal can download the starting picture from (a signed URL). Absent when the clip starts from character sheets alone. */
+  imageUrl?: string;
+  /** The clip's shape, for a clip with no starting picture. */
+  aspectRatio?: VideoAspect;
   /** The single shot's direction. Empty when `shots` is given. */
   prompt: string;
   /** The clip's length; for several shots, their total. */
@@ -41,6 +46,8 @@ export interface VideoModel {
   /** What to know before choosing it. */
   caveat?: string;
   endpoint: string;
+  /** Where a clip with character sheets goes instead, when the model takes them at another endpoint. */
+  characterEndpoint?: string;
   durations: number[];
   resolutions: VideoResolution[];
   /** "always": the model makes sound with every clip; "optional": a choice; "none": silent. */
@@ -49,6 +56,8 @@ export interface VideoModel {
   multiShot: boolean;
   /** Can hold characters' looks from their sheets (fal "elements"). */
   characterLock: boolean;
+  /** Can make a clip from character sheets alone, with no starting picture. */
+  fromCharacters: boolean;
   /** Characters a single shot's direction may run to. */
   promptLimit: number;
   /** Characters each shot of a multi-shot clip may run to. */
@@ -63,35 +72,44 @@ export interface VideoModel {
 export const MAX_VIDEO_SECONDS = 15;
 const DURATIONS = [5, 8, 10, 15];
 
+/**
+ * Each character sheet as a fal element. A sheet already shows every angle,
+ * so it is both the main view and the extra one fal asks for beside it.
+ */
+const sheetElements = (urls: string[]) => urls.map((url) => ({ frontal_image_url: url, reference_image_urls: [url] }));
+
 export const VIDEO_MODELS: VideoModel[] = [
   {
     id: "kling-4",
     label: "Kling 4.0",
     description: "Professional quality, strong character consistency, sound and lip-sync made with the clip.",
     endpoint: "kling/v4/image-to-video",
+    // Same model and price; it takes characters as elements, with or without a first frame.
+    characterEndpoint: "kling/v4/reference-to-video",
     durations: DURATIONS,
     resolutions: ["720p", "1080p"],
     audio: "always",
     multiShot: true,
-    characterLock: false,
+    characterLock: true,
+    fromCharacters: true,
     promptLimit: 2000,
     // fal: each shot's prompt is at most 512 characters.
     shotPromptLimit: 512,
     pricePerSecond: (resolution) => (resolution === "1080p" ? 0.235 : 0.157),
-    // fal: "The video duration is the sum of the shot durations."
-    input: (request) => request.shots?.length
-      ? {
-        start_image_url: request.imageUrl,
-        multi_prompt: request.shots.map((shot) => ({ prompt: shot.prompt, duration: shot.durationSeconds })),
-        duration: request.durationSeconds,
+    input: (request) => {
+      // fal: "The video duration is the sum of the shot durations."
+      const timing = request.shots?.length
+        ? { multi_prompt: request.shots.map((shot) => ({ prompt: shot.prompt, duration: shot.durationSeconds })), duration: request.durationSeconds }
+        : { prompt: request.prompt, duration: request.durationSeconds };
+      if (!request.characterUrls?.length) return { start_image_url: request.imageUrl, ...timing, resolution: request.resolution };
+      return {
+        // With a first frame, "auto" keeps its shape; without one, the shape is chosen.
+        ...(request.imageUrl ? { start_image_url: request.imageUrl, aspect_ratio: "auto" } : { aspect_ratio: request.aspectRatio ?? "16:9" }),
+        ...timing,
         resolution: request.resolution,
-      }
-      : {
-        start_image_url: request.imageUrl,
-        prompt: request.prompt,
-        duration: request.durationSeconds,
-        resolution: request.resolution,
-      },
+        elements: sheetElements(request.characterUrls),
+      };
+    },
   },
   {
     id: "seedance-2.5",
@@ -104,6 +122,7 @@ export const VIDEO_MODELS: VideoModel[] = [
     audio: "optional",
     multiShot: false,
     characterLock: false,
+    fromCharacters: false,
     promptLimit: 2000,
     shotPromptLimit: 0,
     // fal: "Generated audio does not change the price."
@@ -128,6 +147,7 @@ export const VIDEO_MODELS: VideoModel[] = [
     audio: "optional",
     multiShot: true,
     characterLock: true,
+    fromCharacters: false,
     promptLimit: 2000,
     shotPromptLimit: 512,
     pricePerSecond: (_resolution, audio) => (audio ? 0.168 : 0.112),
@@ -139,15 +159,16 @@ export const VIDEO_MODELS: VideoModel[] = [
         : { prompt: request.prompt }),
       duration: String(request.durationSeconds),
       generate_audio: request.audio,
-      // fal needs at least one reference image beside the frontal one; a sheet already shows every angle.
-      ...(request.characterUrls?.length
-        ? { elements: request.characterUrls.map((url) => ({ frontal_image_url: url, reference_image_urls: [url] })) }
-        : {}),
+      ...(request.characterUrls?.length ? { elements: sheetElements(request.characterUrls) } : {}),
     }),
   },
 ];
 
 export const videoModel = (id: string) => VIDEO_MODELS.find((model) => model.id === id);
+
+/** The fal endpoint a request goes to. */
+export const videoEndpoint = (model: VideoModel, request: Pick<VideoRequest, "characterUrls">) =>
+  request.characterUrls?.length && model.characterEndpoint ? model.characterEndpoint : model.endpoint;
 
 /** Whether the model makes sound for this request. */
 export const hasAudio = (model: VideoModel, requested: boolean) =>
@@ -170,6 +191,11 @@ export function videoRequestProblem(model: VideoModel | undefined, request: Part
   if (!request.resolution || !model.resolutions.includes(request.resolution)) return `${model.label} renders at ${model.resolutions.join(" or ")}`;
   if (request.characterUrls?.length && !model.characterLock) return `${model.label} cannot hold characters from their sheets`;
   if ((request.characterUrls?.length ?? 0) > MAX_CHARACTERS) return `Lock up to ${MAX_CHARACTERS} characters in one clip`;
+  if (request.imageUrl == null) {
+    if (!request.characterUrls?.length) return "Choose a picture to animate, or a character sheet to start from";
+    if (!model.fromCharacters) return `${model.label} needs a picture to start from`;
+    if (!request.aspectRatio || !VIDEO_ASPECTS.includes(request.aspectRatio)) return "Choose the clip's shape";
+  }
   if (request.shots?.length) {
     if (!model.multiShot) return `${model.label} makes one shot per clip`;
     if (request.shots.length < 2 || request.shots.length > MAX_SHOTS) return `A multi-shot clip has 2 to ${MAX_SHOTS} shots`;
@@ -202,6 +228,18 @@ export function withCharacterElements(prompt: string, names: string[]) {
   }, prompt);
 }
 
+/**
+ * With no picture to start from, a character the directions never name would
+ * be left out of the clip: any sheet no shot mentions is brought into the first.
+ */
+export function introduceCharacters(prompts: string[], count: number) {
+  const missing = Array.from({ length: count }, (_, index) => `@Element${index + 1}`)
+    .filter((tag) => !prompts.some((prompt) => new RegExp(`${tag}(?!\\d)`).test(prompt)));
+  if (!missing.length || !prompts.length) return prompts;
+  const [first, ...rest] = prompts;
+  return [`Featuring ${missing.join(" and ")}. ${first}`, ...rest];
+}
+
 /** The catalog as the browser sees it: no functions, prices spelled out. */
 export function videoCatalog() {
   return VIDEO_MODELS.map((model) => ({
@@ -214,6 +252,7 @@ export function videoCatalog() {
     audio: model.audio,
     multiShot: model.multiShot,
     characterLock: model.characterLock,
+    fromCharacters: model.fromCharacters,
     promptLimit: model.promptLimit,
     shotPromptLimit: model.shotPromptLimit,
     prices: Object.fromEntries(model.resolutions.map((resolution) => [resolution, {

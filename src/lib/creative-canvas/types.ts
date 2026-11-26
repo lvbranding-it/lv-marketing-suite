@@ -114,6 +114,8 @@ export interface VideoModelOption {
   multiShot: boolean;
   /** Can hold characters' looks from their sheets. */
   characterLock: boolean;
+  /** Can make a clip from character sheets alone, with no starting picture. */
+  fromCharacters: boolean;
   promptLimit: number;
   shotPromptLimit: number;
   prices: Record<string, { withAudio: number; withoutAudio: number }>;
