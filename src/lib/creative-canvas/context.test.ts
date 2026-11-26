@@ -224,3 +224,23 @@ describe("one image in, one image out", () => {
     expect(buildCreativeContext(request()).enhancedPrompt).not.toContain("Return exactly one finished image");
   });
 });
+
+describe("a critique that looks at the pictures", () => {
+  it("names each attached picture, in the order the pictures are sent", () => {
+    const result = buildCreativeContext(request({
+      operation: "visual_critique", instruction: "Does this direction hold together?",
+      referenceAssetIds: ["asset-b", "asset-a"],
+      selectedNodes: [
+        { id: "a", type: "image", title: "Hero shot", assetId: "asset-a", includeInAiContext: true },
+        { id: "b", type: "character", title: "Kaia Vire", assetId: "asset-b", includeInAiContext: true },
+      ],
+    }));
+    expect(result.visionPrompt.startsWith(result.enhancedPrompt)).toBe(true);
+    expect(result.visionPrompt).toContain("Image 1: Kaia Vire\nImage 2: Hero shot");
+  });
+
+  it("adds nothing when there are no pictures", () => {
+    const result = buildCreativeContext(request({ operation: "visual_critique" }));
+    expect(result.visionPrompt).toBe(result.enhancedPrompt);
+  });
+});

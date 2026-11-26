@@ -3,6 +3,7 @@ import { UGC_TEXT_COMMANDS } from "./ugc-text";
 import { COPY_COMMANDS } from "./copy";
 import { PEOPLE_COMMANDS } from "./people";
 import { BRAND_COMMANDS } from "./brand";
+import { CHARACTER_COMMANDS } from "./characters";
 import { ASPECT_INPUT, countInput, type CommandCategory, type CommandDefinition, type CommandSafety, type CommandValues } from "./types";
 
 /**
@@ -493,7 +494,7 @@ const ROADMAP: CommandDefinition[] = [
 ];
 
 export const COMMANDS: CommandDefinition[] = [
-  ...LIVE, ...COPY_COMMANDS, ...PEOPLE_COMMANDS, ...BRAND_COMMANDS,
+  ...LIVE, ...COPY_COMMANDS, ...PEOPLE_COMMANDS, ...BRAND_COMMANDS, ...CHARACTER_COMMANDS,
   ...UGC_COMMANDS, ...UGC_TEXT_COMMANDS, ...ROADMAP,
 ];
 

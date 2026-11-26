@@ -11,8 +11,10 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { readCreativeCanvasConfig } from "../_shared/creative-canvas/config.ts";
-import { MAX_VIDEO_SECONDS, estimateVideoCost, hasAudio, shotPrompt, videoCatalog, videoModel, videoRequestProblem, type VideoResolution } from "../_shared/creative-canvas/video-models.ts";
+import { estimateCost, readCreativeCanvasConfig, routeProvider } from "../_shared/creative-canvas/config.ts";
+import { createProvider } from "../_shared/creative-canvas/providers.ts";
+import { MAX_CHARACTERS, MAX_SHOTS, MAX_VIDEO_SECONDS, estimateVideoCost, hasAudio, shotPrompt, videoCatalog, videoModel, videoRequestProblem, withCharacterElements, type VideoResolution, type VideoShot } from "../_shared/creative-canvas/video-models.ts";
+import { APPROACH_GUIDES, DIRECTION_SYSTEM, MAX_FRAMES, VIDEO_APPROACHES, directionPrompt, parseDirection, type DirectionInput, type ShotMode, type VideoApproach } from "../_shared/creative-canvas/video-direction.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -205,6 +207,46 @@ async function monthSpend(db: any, orgId: string) {
 
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
 
+/** The browser sends each picture shrunk to about 1024 px as a data URL; the shot writer only reads them. */
+const IMAGE_DATA_URL = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+const MAX_DIRECTION_IMAGE = 2_000_000;
+const SHOT_MODES: ShotMode[] = ["single", "frames", "multishot"];
+
+/** What the shot writer was asked for, checked; or why it cannot be written. */
+function readDirectionRequest(body: any): string | { input: Omit<DirectionInput, "brand">; images: string[]; modelId: string } {
+  if (!VIDEO_APPROACHES.includes(body.approach)) return "Choose an approach";
+  if (!SHOT_MODES.includes(body.mode)) return "Choose how the shots are made";
+  const model = videoModel(String(body.model ?? ""));
+  if (!model) return "Choose a video model";
+  const durationSeconds = Number(body.durationSeconds);
+  if (!model.durations.includes(durationSeconds)) return `${model.label} makes clips of ${model.durations.join(", ")} seconds here`;
+  if (body.mode === "multishot" && !model.multiShot) return `${model.label} makes one shot per clip`;
+  const frames: any[] = Array.isArray(body.frames) ? body.frames : [];
+  if (!frames.length || frames.length > MAX_FRAMES || frames.some((frame) => !text(frame?.title ?? "", 200) || !text(frame?.notes ?? "", 2000))) return `Choose 1 to ${MAX_FRAMES} pictures`;
+  if (body.mode === "frames" ? frames.length < 2 : frames.length !== 1) return body.mode === "frames" ? "A storyboard needs at least two frames" : "Choose one picture";
+  const characters: any[] = Array.isArray(body.characters) ? body.characters : [];
+  if (characters.length > MAX_CHARACTERS + 1 || characters.some((character) => !text(character?.name, 80) || !character.name.trim() || !text(character?.notes ?? "", 2000))) return "Name each character, up to four";
+  const sheets = characters.filter((character) => character.hasSheet === true).length;
+  if (sheets > MAX_CHARACTERS) return `Use up to ${MAX_CHARACTERS} character sheets`;
+  const notes: any[] = Array.isArray(body.notes) ? body.notes : [];
+  if (notes.length > 12 || notes.some((note) => !text(note?.type, 40) || !text(note?.title ?? "", 200) || !text(note?.text, 3000))) return "Too many canvas notes";
+  const images: any[] = Array.isArray(body.images) ? body.images : [];
+  if (images.length !== frames.length + sheets || images.some((image) => typeof image !== "string" || image.length > MAX_DIRECTION_IMAGE || !IMAGE_DATA_URL.test(image))) return "The pictures could not be read";
+  return {
+    modelId: model.id,
+    images,
+    input: {
+      approach: body.approach, mode: body.mode, modelLabel: model.label,
+      // Room left in a multi-shot shot for its spoken line, which is merged into it.
+      shotLimit: body.mode === "multishot" ? model.shotPromptLimit - 150 : 900,
+      durationSeconds, audio: hasAudio(model, body.audio === true), language: body.language === "es" ? "es" : "en",
+      frames: frames.map((frame) => ({ title: String(frame.title ?? ""), notes: String(frame.notes ?? "") })),
+      characters: characters.map((character) => ({ name: character.name.trim(), notes: String(character.notes ?? ""), hasSheet: character.hasSheet === true })),
+      notes: notes.map((note) => ({ type: note.type, title: String(note.title ?? ""), text: note.text })),
+    },
+  };
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -266,38 +308,104 @@ serve(async (req) => {
       return json({ checked: open?.length ?? 0 });
     }
 
-    if (body.action !== "submit") return json({ error: "Unknown action" }, 400);
-    if (!UUID.test(body.canvasId) || !UUID.test(body.sourceAssetId)) return json({ error: "Choose a picture on the canvas to animate" }, 400);
+    if (!["submit", "direct"].includes(body.action)) return json({ error: "Unknown action" }, 400);
+    if (!UUID.test(body.canvasId)) return json({ error: "Invalid canvas" }, 400);
     if (!text(body.idempotencyKey, 160) || body.idempotencyKey.length < 8) return json({ error: "Invalid idempotency key" }, 400);
-    if (!text(body.shot, 2000) || !body.shot.trim()) return json({ error: "Describe what happens in the shot, in under 2,000 characters" }, 400);
-    if ((body.dialogue != null && !text(body.dialogue, 500)) || (body.speaker != null && !text(body.speaker, 80))) return json({ error: "Keep the spoken line under 500 characters" }, 400);
     const { data: canEdit } = await asUser.rpc("can_edit_creative_project", { target_project_id: body.projectId });
     if (canEdit !== true) return json({ error: "Forbidden" }, 403);
     const { data: canvas } = await db.from("creative_canvases").select("id").eq("id", body.canvasId).eq("project_id", body.projectId).eq("org_id", body.orgId).maybeSingle();
     if (!canvas) return json({ error: "Canvas not found" }, 404);
+    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
+    const { count: recent } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).gte("created_at", minuteAgo);
 
+    if (body.action === "direct") {
+      const { data: earlier } = await db.from("ai_generations").select("status, output_text").eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).maybeSingle();
+      if (earlier?.status === "completed" && earlier.output_text) return json({ direction: JSON.parse(earlier.output_text), replayed: true });
+      if ((recent ?? 0) >= config.maxRequestsPerMinute) return json({ error: "Creative Canvas request limit reached. Try again in a minute.", code: "RATE_LIMITED" }, 429);
+      const request = readDirectionRequest(body);
+      if (typeof request === "string") return json({ error: request }, 400);
+      const spend = await monthSpend(db, body.orgId);
+      if (spend.spentUsd + spend.pendingUsd >= config.monthlyBudgetUsd) return json({ error: "This month's Canvas budget is used up.", code: "BUDGET_REACHED" }, 402);
+      const providerConfig = routeProvider(config, "visual_critique");
+      const { data: brandRecord } = await db.from("brand_contexts").select("content").eq("project_id", body.projectId).maybeSingle();
+      const brand = Object.fromEntries(Object.entries((brandRecord?.content ?? {}) as Record<string, unknown>).filter(([, value]) => typeof value === "string" && value.trim())) as Record<string, string>;
+      const input: DirectionInput = { ...request.input, brand };
+      const prompt = directionPrompt(input);
+      const { data: generation, error: insertError } = await db.from("ai_generations").insert({
+        project_id: body.projectId, canvas_id: body.canvasId, org_id: body.orgId, user_id: auth.user.id,
+        provider: providerConfig.id, model: providerConfig.textModel, operation: "direct_video", status: "processing",
+        original_instruction: `${APPROACH_GUIDES[input.approach].label} · ${input.mode} · ${input.frames.length} picture${input.frames.length === 1 ? "" : "s"}`,
+        system_instructions: DIRECTION_SYSTEM, enhanced_prompt: prompt,
+        normalized_request: { operation: "direct_video", approach: input.approach, mode: input.mode, model: request.modelId, durationSeconds: input.durationSeconds, audio: input.audio, language: input.language },
+        context_manifest: { frames: input.frames.length, characters: input.characters.length, notes: input.notes.map((note) => note.title), brandFields: Object.keys(brand) },
+        idempotency_key: body.idempotencyKey,
+      }).select("id").single();
+      if (insertError) throw insertError;
+      generationId = generation.id;
+      const provider = createProvider(providerConfig.id, providerConfig, (key) => Deno.env.get(key));
+      const result = await provider.generateText({ system: DIRECTION_SYSTEM, prompt, images: request.images, signal: AbortSignal.timeout(config.timeoutMs) });
+      const direction = parseDirection(result.outputText ?? "", input);
+      const cost = estimateCost(result.provider, "visual_critique", result.inputTokens, result.outputTokens);
+      await db.from("ai_generations").update({
+        status: "completed", output_text: JSON.stringify(direction), input_tokens: result.inputTokens ?? null, output_tokens: result.outputTokens ?? null,
+        estimated_cost_usd: cost, duration_ms: result.durationMs, provider_request_id: result.providerRequestId ?? null,
+      }).eq("id", generation.id);
+      await db.from("ai_usage_ledger").insert({ organization_id: body.orgId, project_id: body.projectId, user_id: auth.user.id, generation_id: generation.id, provider: result.provider, model: result.model, usage_type: "vision", quantity: 1, estimated_cost_usd: cost });
+      return json({ direction, costUsd: cost });
+    }
+
+    if (!UUID.test(body.sourceAssetId)) return json({ error: "Choose a picture on the canvas to animate" }, 400);
     const { data: existing } = await db.from("ai_generations").select(GENERATION_FIELDS).eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).maybeSingle();
     if (existing) return json({ generation: existing, replayed: true });
     if (!falKey) return json({ error: "Video is not connected yet. Add the FAL_KEY secret to the Supabase project.", code: "PROVIDER_UNAVAILABLE" }, 503);
 
     const model = videoModel(String(body.model ?? ""));
     const audio = model ? hasAudio(model, body.audio === true) : false;
-    const dialogue = typeof body.dialogue === "string" ? body.dialogue.trim() : "";
-    if (dialogue && !audio) return json({ error: "Turn sound on to hear the line" }, 400);
-    const prompt = shotPrompt(String(body.shot ?? ""), dialogue, typeof body.speaker === "string" ? body.speaker : undefined);
     const resolution = body.resolution as VideoResolution;
     const durationSeconds = Number(body.durationSeconds);
-    const problem = videoRequestProblem(model, { prompt, durationSeconds, resolution, audio });
+    const approach = VIDEO_APPROACHES.includes(body.approach) ? body.approach as VideoApproach : null;
+    const sequence = body.sequence && text(body.sequence.id, 80) && Number.isInteger(body.sequence.step) && Number.isInteger(body.sequence.total) && body.sequence.step >= 1 && body.sequence.step <= body.sequence.total && body.sequence.total <= MAX_FRAMES
+      ? { id: body.sequence.id, step: body.sequence.step, total: body.sequence.total } : null;
+
+    // Characters are held from their sheets only by a model that can; for the
+    // others the shot writer already described them in the directions.
+    if (body.characters != null && (!Array.isArray(body.characters) || body.characters.length > MAX_CHARACTERS || body.characters.some((item: any) => !UUID.test(item?.assetId) || !text(item?.name, 80)))) {
+      return json({ error: `Choose up to ${MAX_CHARACTERS} characters` }, 400);
+    }
+    const characters: Array<{ assetId: string; name: string }> = model?.characterLock ? body.characters ?? [] : [];
+    const names = characters.map((character) => character.name);
+    const lineFor = (shot: any) => {
+      if ((shot?.dialogue != null && !text(shot.dialogue, 500)) || (shot?.speaker != null && !text(shot.speaker, 80))) throw Object.assign(new Error("Keep each spoken line under 500 characters"), { status: 400 });
+      const dialogue = typeof shot?.dialogue === "string" ? shot.dialogue.trim() : "";
+      if (dialogue && !audio) throw Object.assign(new Error("Turn sound on to hear the lines"), { status: 400 });
+      return withCharacterElements(shotPrompt(String(shot?.shot ?? ""), dialogue, typeof shot?.speaker === "string" ? shot.speaker : undefined), names);
+    };
+    let prompt = "";
+    let shots: VideoShot[] | undefined;
+    if (body.shots != null) {
+      if (!Array.isArray(body.shots) || body.shots.length > MAX_SHOTS || body.shots.some((shot: any) => !text(shot?.shot, 1000) || !shot.shot.trim())) return json({ error: "Describe every shot" }, 400);
+      shots = body.shots.map((shot: any) => ({ prompt: lineFor(shot), durationSeconds: Number(shot.durationSeconds) }));
+    } else {
+      if (!text(body.shot, 2000) || !body.shot.trim()) return json({ error: "Describe what happens in the shot, in under 2,000 characters" }, 400);
+      prompt = lineFor(body);
+    }
+    const problem = videoRequestProblem(model, { prompt, durationSeconds, resolution, audio, shots, characterUrls: characters.map(() => "") });
     if (problem || !model) return json({ error: problem ?? "Choose a video model" }, 400);
 
     const { data: source } = await db.from("creative_assets").select("id, storage_path, mime_type")
       .eq("id", body.sourceAssetId).eq("project_id", body.projectId).is("deleted_at", null).maybeSingle();
     if (!source || !String(source.mime_type).startsWith("image/")) return json({ error: "That picture is no longer available" }, 404);
+    const sheetIds = characters.map((character) => character.assetId);
+    const { data: sheets } = sheetIds.length
+      ? await db.from("creative_assets").select("id, storage_path, mime_type").eq("project_id", body.projectId).is("deleted_at", null).in("id", sheetIds)
+      : { data: [] as any[] };
+    if ((sheets ?? []).length !== new Set(sheetIds).size || (sheets ?? []).some((sheet: any) => !String(sheet.mime_type).startsWith("image/"))) return json({ error: "A character sheet is no longer available" }, 404);
 
-    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
-    const { count: recent } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).gte("created_at", minuteAgo);
-    if ((recent ?? 0) >= config.maxRequestsPerMinute) return json({ error: "Creative Canvas request limit reached. Try again in a minute.", code: "RATE_LIMITED" }, 429);
-    const maxJobs = Number(Deno.env.get("CREATIVE_CANVAS_MAX_VIDEO_JOBS")) > 0 ? Number(Deno.env.get("CREATIVE_CANVAS_MAX_VIDEO_JOBS")) : 4;
+    // Clips only: the shot writer's requests must not use up the minute a storyboard needs.
+    const { count: recentClips } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).eq("provider", "fal").gte("created_at", minuteAgo);
+    if ((recentClips ?? 0) >= Math.max(config.maxRequestsPerMinute, MAX_FRAMES + 2)) return json({ error: "Creative Canvas request limit reached. Try again in a minute.", code: "RATE_LIMITED" }, 429);
+    // Eight by default: a storyboard starts one clip per frame. fal queues past its own concurrency.
+    const maxJobs = Number(Deno.env.get("CREATIVE_CANVAS_MAX_VIDEO_JOBS")) > 0 ? Number(Deno.env.get("CREATIVE_CANVAS_MAX_VIDEO_JOBS")) : MAX_FRAMES;
     const { count: rendering } = await db.from("ai_generations").select("id", { count: "exact", head: true })
       .eq("org_id", body.orgId).eq("provider", "fal").in("status", ["queued", "processing"]);
     if ((rendering ?? 0) >= maxJobs) return json({ error: `${rendering} clips are already rendering. Wait for one to finish.`, code: "RATE_LIMITED" }, 429);
@@ -312,9 +420,10 @@ serve(async (req) => {
     const { data: generation, error: insertError } = await db.from("ai_generations").insert({
       project_id: body.projectId, canvas_id: body.canvasId, org_id: body.orgId, user_id: auth.user.id,
       provider: "fal", model: model.endpoint, operation: "generate_video", status: "queued",
-      original_instruction: String(body.shot).trim(), enhanced_prompt: prompt,
-      normalized_request: { operation: "generate_video", model: model.id, durationSeconds, resolution, audio, dialogue: dialogue || null, speaker: body.speaker ?? null, sourceAssetId: source.id },
-      reference_asset_ids: [source.id], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
+      original_instruction: (shots ? body.shots.map((shot: any) => String(shot.shot).trim()).join(" / ") : String(body.shot).trim()).slice(0, 4000),
+      enhanced_prompt: shots ? shots.map((shot, index) => `Shot ${index + 1} (${shot.durationSeconds}s): ${shot.prompt}`).join("\n\n") : prompt,
+      normalized_request: { operation: "generate_video", model: model.id, approach, durationSeconds, resolution, audio, shots: shots?.length ?? null, characters: names, sequence, sourceAssetId: source.id },
+      reference_asset_ids: [source.id, ...sheetIds], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
     }).select("id").single();
     if (insertError?.code === "23505") {
       const { data: replay } = await db.from("ai_generations").select(GENERATION_FIELDS).eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).single();
@@ -323,12 +432,19 @@ serve(async (req) => {
     if (insertError) throw insertError;
     generationId = generation.id;
 
-    const { data: signed } = await db.storage.from(BUCKET).createSignedUrl(source.storage_path, SOURCE_LINK_SECONDS);
-    if (!signed?.signedUrl) throw Object.assign(new Error("The picture could not be shared with fal"), { code: "SOURCE_LINK_FAILED" });
+    const signedLink = async (path: string) => {
+      const { data: signed } = await db.storage.from(BUCKET).createSignedUrl(path, SOURCE_LINK_SECONDS);
+      if (!signed?.signedUrl) throw Object.assign(new Error("The pictures could not be shared with fal"), { code: "SOURCE_LINK_FAILED" });
+      return signed.signedUrl as string;
+    };
+    const imageUrl = await signedLink(source.storage_path);
+    // In the characters' order, so @Element1 is the first character named.
+    const sheetById = new Map<string, string>((sheets ?? []).map((sheet: any) => [sheet.id, sheet.storage_path]));
+    const characterUrls = await Promise.all(sheetIds.map((id) => signedLink(sheetById.get(id)!)));
     const callback = `${supabaseUrl}/functions/v1/creative-canvas-video?webhook=${generation.id}.${await webhookSignature(serviceKey, generation.id)}`;
     const submitted = await falRequest(`${FAL_QUEUE}${model.endpoint}?fal_webhook=${encodeURIComponent(callback)}`, falKey, {
       method: "POST",
-      body: JSON.stringify(model.input({ imageUrl: signed.signedUrl, prompt, durationSeconds, resolution, audio })),
+      body: JSON.stringify(model.input({ imageUrl, prompt, durationSeconds, resolution, audio, shots, characterUrls })),
       headers: { "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: FAL_KEEP_SECONDS }) },
     });
     if (!submitted.ok) {

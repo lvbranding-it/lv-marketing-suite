@@ -151,7 +151,7 @@ export function useCreativeProviderStatus() {
 
 export function useGenerateCreative() {
   const queryClient = useQueryClient();
-  return useMutation({ mutationFn: async (request: { projectId: string; canvasId: string; orgId: string; operation: CreativeOperation; instruction: string; provider: CreativeProvider; idempotencyKey: string; selectedNodes: unknown[]; brandContext?: BrandContext; referenceAssetIds?: string[]; language?: "en" | "es"; placement?: { x: number; y: number }; aspect?: CreativeAspect; series?: { id: string; label?: string; index?: number; total?: number }; command?: { commandId: string; trigger: string; values: Record<string, unknown> } }) => {
+  return useMutation({ mutationFn: async (request: { projectId: string; canvasId: string; orgId: string; operation: CreativeOperation; instruction: string; provider: CreativeProvider; idempotencyKey: string; selectedNodes: unknown[]; brandContext?: BrandContext; referenceAssetIds?: string[]; visionImages?: string[]; language?: "en" | "es"; placement?: { x: number; y: number }; aspect?: CreativeAspect; series?: { id: string; label?: string; index?: number; total?: number }; command?: { commandId: string; trigger: string; values: Record<string, unknown> } }) => {
     const { data, error } = await supabase.functions.invoke("creative-canvas-generate", { body: request }); if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error); return data as { generation: CreativeGeneration; asset?: CreativeAsset; budget?: { monthTotalUsd: number; softLimitUsd: number; warning: boolean } };
   }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); queryClient.invalidateQueries({ queryKey: ["creative-assets", variables.projectId] }); } });
 }
@@ -171,10 +171,42 @@ export function useVideoModels(projectId?: string, orgId?: string, enabled = tru
   }});
 }
 
+export interface AnimateShot { shot: string; dialogue?: string; speaker?: string; durationSeconds: number }
+
 export interface AnimateRequest {
   projectId: string; canvasId: string; orgId: string; sourceAssetId: string;
-  model: string; shot: string; dialogue?: string; speaker?: string;
-  durationSeconds: number; resolution: string; audio: boolean; idempotencyKey: string;
+  model: string; durationSeconds: number; resolution: string; audio: boolean; idempotencyKey: string;
+  approach: string;
+  /** One shot: its direction and line. */
+  shot?: string; dialogue?: string; speaker?: string;
+  /** Several shots inside one clip, adding up to `durationSeconds`. */
+  shots?: AnimateShot[];
+  /** Sheets held as characters by a model that can, in @Element order. */
+  characters?: Array<{ assetId: string; name: string }>;
+  /** Where this clip falls in a storyboard. */
+  sequence?: { id: string; step: number; total: number };
+}
+
+export interface DirectedShot { prompt: string; dialogue: string | null; speaker: string | null; durationSeconds: number }
+
+export interface DirectRequest {
+  projectId: string; canvasId: string; orgId: string; idempotencyKey: string;
+  approach: string; mode: string; model: string; durationSeconds: number; audio: boolean; language: "en" | "es";
+  frames: Array<{ title: string; notes: string }>;
+  characters: Array<{ name: string; notes: string; hasSheet: boolean }>;
+  notes: Array<{ type: string; title: string; text: string }>;
+  /** Frames, then character sheets, shrunk for the writer (see visionImage). */
+  images: string[];
+}
+
+/** Asks the shot writer for directions from the pictures and the canvas. A few cents; nothing goes to fal. */
+export function useDirectShots() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: async (request: DirectRequest) => {
+    const { data, error } = await supabase.functions.invoke("creative-canvas-video", { body: { action: "direct", ...request } });
+    if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error);
+    return data as { direction: { summary: string; shots: DirectedShot[] }; costUsd?: number };
+  }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); queryClient.invalidateQueries({ queryKey: ["creative-video-models", variables.projectId] }); } });
 }
 
 /** Queues a clip at fal. It returns at once; the clip arrives minutes later. */

@@ -115,6 +115,17 @@ export interface CommandDefinition {
   /** Whether the configuration panel must be confirmed before anything is spent. */
   confirm: boolean;
   safety: CommandSafety;
+  /**
+   * The command depicts whoever is in the selected picture, so selecting one
+   * brings the likeness consent with it; run from words alone, it needs none.
+   */
+  likenessFromSelection?: boolean;
+  /** What a result becomes on the canvas, when it is not a plain picture or text card. */
+  result?: {
+    nodeType: CreativeNodeType;
+    title: (values: CommandValues) => string;
+    body: (values: CommandValues) => string;
+  };
   /** Set on UGC commands; the palette and the panel both show it. */
   ugcMode?: UgcMode;
   /** A line that must travel with the result, e.g. a synthetic-content notice. */

@@ -1,113 +1,245 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Clapperboard, Loader2, Volume2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Clapperboard, Film, Gem, Loader2, Minus, Plus, RefreshCw, ShieldCheck, Smartphone, UserRound, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { useVideoModels } from "@/hooks/useCreativeCanvas";
+import { useDirectShots, useVideoModels } from "@/hooks/useCreativeCanvas";
 import { formatUsd, lowestPerSecond, videoEstimate, videoHasAudio } from "@/lib/creative-canvas/video";
+import { MAX_CHARACTER_SHEETS, VIDEO_APPROACHES, approachOption, evenShots, mergedShotLength, type AnimateCharacter, type AnimateNote, type ShotMode, type VideoApproach } from "@/lib/creative-canvas/video-approaches";
+import { visionImage } from "@/lib/creative-canvas/vision-image";
 
-export interface AnimateValues {
+export interface AnimateFrame { id: string; assetId: string; title: string; notes: string; imageUrl: string }
+export interface ShotDraft { prompt: string; dialogue: string; speaker: string; durationSeconds: number }
+
+export interface AnimatePlan {
+  approach: VideoApproach;
+  mode: ShotMode;
   model: string;
-  shot: string;
-  dialogue?: string;
-  speaker?: string;
+  /** Each clip's length; for a multi-shot clip, its total. */
   durationSeconds: number;
   resolution: string;
   audio: boolean;
+  /** One per clip for a single shot or a storyboard; the clip's shots for multi-shot. */
+  shots: ShotDraft[];
+  /** Sheets the model holds the characters to, when it can. */
+  lockedCharacters: Array<{ assetId: string; name: string }>;
 }
 
-export interface AnimateSource {
-  /** The card's id. Its signed image URL changes hourly, so it cannot say which picture this is. */
-  id: string;
-  title: string;
-  imageUrl: string;
-}
+const APPROACH_ICONS: Record<VideoApproach, typeof Smartphone> = { ugc: Smartphone, storyboard: Film, commercial: Gem };
+/** The wording the synthetic UGC commands carry (commands/ugc.ts), so a UGC clip says the same thing. */
+const SYNTHETIC_DISCLOSURE = "Created with AI. Not a real customer or a record of a real experience.";
+const MAX_SHOTS = 5;
+const blankShot = (durationSeconds: number): ShotDraft => ({ prompt: "", dialogue: "", speaker: "", durationSeconds });
 
-const DEFAULT_MODEL = "kling-4";
+/** Shots reshaped for a mode, keeping what is written where it still fits. */
+function reshape(shots: ShotDraft[], mode: ShotMode, frames: number, durationSeconds: number): ShotDraft[] {
+  if (mode === "single") return [{ ...(shots[0] ?? blankShot(durationSeconds)), durationSeconds }];
+  if (mode === "frames") return Array.from({ length: frames }, (_, index) => ({ ...(shots[index] ?? blankShot(durationSeconds)), durationSeconds }));
+  const count = Math.min(MAX_SHOTS, Math.max(2, shots.length));
+  const lengths = evenShots(count, durationSeconds);
+  return Array.from({ length: count }, (_, index) => ({ ...(shots[index] ?? blankShot(0)), durationSeconds: lengths[index] }));
+}
 
 /**
- * Turns one picture on the canvas into a video clip.
+ * Animates pictures from the canvas in one of three approaches: UGC product,
+ * a storyboard with characters, or a commercial ad.
  *
- * Every choice here changes the price, so the estimate is worked out as the
- * choices are made and printed on the button itself: a clip is the most
- * expensive thing Canvas makes, and nobody should learn its cost afterwards.
+ * The shot writer looks at the pictures, the character sheets, the brand and
+ * the cards connected to them, and drafts each shot as a director would; the
+ * drafts are editable, and nothing goes to fal until Generate. Every choice
+ * changes the price, so the total is on the button.
  */
 export default function AnimateDialog({
-  open, onOpenChange, projectId, orgId, source, onSubmit,
+  open, onOpenChange, projectId, orgId, canvasId, defaultLanguage, frames, characters, notes, brandReady, onSubmit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId?: string;
   orgId?: string;
-  source: AnimateSource | null;
-  onSubmit: (values: AnimateValues) => Promise<void>;
+  canvasId?: string;
+  defaultLanguage: "en" | "es";
+  /** The pictures to animate, in the order the clips play. */
+  frames: AnimateFrame[];
+  characters: AnimateCharacter[];
+  notes: AnimateNote[];
+  brandReady: boolean;
+  onSubmit: (plan: AnimatePlan, onProgress: (done: number, total: number) => void) => Promise<void>;
 }) {
   const catalog = useVideoModels(projectId, orgId, open);
-  const [modelId, setModelId] = useState(DEFAULT_MODEL);
-  const [durationSeconds, setDurationSeconds] = useState(5);
+  const direct = useDirectShots();
+  const several = frames.length > 1;
+  const [approach, setApproach] = useState<VideoApproach>("ugc");
+  const [singleMode, setSingleMode] = useState<"single" | "multishot">("single");
+  const [modelId, setModelId] = useState("kling-4");
+  const [durationSeconds, setDurationSeconds] = useState(10);
   const [resolution, setResolution] = useState("1080p");
   const [audio, setAudio] = useState(true);
-  const [shot, setShot] = useState("");
-  const [speaker, setSpeaker] = useState("");
-  const [dialogue, setDialogue] = useState("");
+  const [language, setLanguage] = useState<"en" | "es">(defaultLanguage);
+  const [shots, setShots] = useState<ShotDraft[]>([blankShot(10)]);
+  const [summary, setSummary] = useState("");
+  const [edited, setEdited] = useState(false);
+  const [writtenFor, setWrittenFor] = useState<string | null>(null);
+  const [autoTried, setAutoTried] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // A new picture starts a new shot.
-  useEffect(() => {
-    if (!open) return;
-    setShot(""); setSpeaker(""); setDialogue(""); setError(null);
-  }, [open, source?.id]);
+  const [disclosed, setDisclosed] = useState(false);
+  const writeToken = useRef(0);
+  const pictures = useRef(new Map<string, Promise<string>>());
 
   const models = catalog.data?.models ?? [];
   const model = models.find((item) => item.id === modelId) ?? models[0];
-  // Keep the length and resolution valid when the model changes.
+  const mode: ShotMode = several ? "frames" : singleMode === "multishot" && model?.multiShot ? "multishot" : "single";
+  const withSound = model ? videoHasAudio(model, audio) : false;
+  const sheets = characters.filter((character) => character.assetId && character.imageUrl).slice(0, MAX_CHARACTER_SHEETS);
+  const locked = model?.characterLock ? sheets.map((character) => ({ assetId: character.assetId!, name: character.name })) : [];
+  const autoKey = `${approach}|${mode}`;
+
+  const applyApproach = (id: VideoApproach) => {
+    const option = approachOption(id);
+    setApproach(id);
+    setModelId(option.model);
+    setSingleMode(option.singleMode);
+    setDurationSeconds(several ? option.frameSeconds : option.durationSeconds);
+    return option;
+  };
+
+  // A new selection starts from its natural approach: several frames are a storyboard.
+  const framesKey = frames.map((frame) => frame.id).join(",");
+  useEffect(() => {
+    if (!open) return;
+    const option = applyApproach(several ? "storyboard" : "ugc");
+    const seconds = several ? option.frameSeconds : option.durationSeconds;
+    setResolution("1080p"); setAudio(true); setLanguage(defaultLanguage);
+    setShots(reshape([], several ? "frames" : option.singleMode, frames.length, seconds));
+    setSummary(""); setEdited(false); setWrittenFor(null); setAutoTried(null);
+    setWriteError(null); setError(null); setProgress(null); setWriting(false); setDisclosed(false);
+    writeToken.current += 1;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, framesKey]);
+
+  useEffect(() => { setShots((current) => reshape(current, mode, frames.length, durationSeconds)); }, [mode, durationSeconds, frames.length]);
+
+  // Keep the length and resolution valid for the model.
   useEffect(() => {
     if (!model) return;
-    if (!model.durations.includes(durationSeconds)) setDurationSeconds(model.durations[0]);
+    if (!model.durations.includes(durationSeconds)) setDurationSeconds(model.durations.includes(10) ? 10 : model.durations[0]);
     if (!model.resolutions.includes(resolution)) setResolution(model.resolutions[model.resolutions.length - 1]);
   }, [durationSeconds, model, resolution]);
 
-  const withSound = model ? videoHasAudio(model, audio) : false;
-  const estimate = model ? videoEstimate(model, durationSeconds, resolution, audio) : 0;
+  const write = async () => {
+    if (!model || !projectId || !orgId || !canvasId) return;
+    const token = ++writeToken.current;
+    const key = autoKey;
+    setWriting(true); setWriteError(null);
+    try {
+      const shrink = (assetId: string, url: string) => {
+        let cached = pictures.current.get(assetId);
+        if (!cached) {
+          cached = visionImage(url);
+          pictures.current.set(assetId, cached);
+          cached.catch(() => pictures.current.delete(assetId));
+        }
+        return cached;
+      };
+      const images = await Promise.all([
+        ...frames.map((frame) => shrink(frame.assetId, frame.imageUrl)),
+        ...sheets.map((character) => shrink(character.assetId!, character.imageUrl!)),
+      ]);
+      const result = await direct.mutateAsync({
+        projectId, orgId, canvasId, idempotencyKey: `${canvasId}:direct_video:${crypto.randomUUID()}`,
+        approach, mode, model: model.id, durationSeconds, audio: withSound, language,
+        frames: frames.map((frame) => ({ title: frame.title, notes: frame.notes })),
+        characters: characters.map((character) => ({ name: character.name, notes: character.notes, hasSheet: sheets.includes(character) })),
+        notes, images,
+      });
+      if (token !== writeToken.current) return;
+      setShots(result.direction.shots.map((shot) => ({ prompt: shot.prompt, dialogue: shot.dialogue ?? "", speaker: shot.speaker ?? "", durationSeconds: shot.durationSeconds })));
+      setSummary(result.direction.summary);
+      setEdited(false);
+      setWrittenFor(key);
+    } catch (writeFailure) {
+      if (token === writeToken.current) setWriteError(writeFailure instanceof Error ? writeFailure.message : "The directions could not be written.");
+    } finally {
+      if (token === writeToken.current) setWriting(false);
+    }
+  };
+  const latestWrite = useRef(write);
+  latestWrite.current = write;
+
+  // Written as soon as an approach is chosen, unless someone has edited the
+  // directions since; then a rewrite waits for the button.
+  useEffect(() => {
+    if (!open || !model || !catalog.data?.enabled || edited || autoTried === autoKey) return;
+    const timer = window.setTimeout(() => { setAutoTried(autoKey); void latestWrite.current(); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [autoKey, autoTried, catalog.data?.enabled, edited, model, open]);
+
+  const updateShot = (index: number, values: Partial<ShotDraft>) => {
+    setShots((current) => current.map((shot, position) => (position === index ? { ...shot, ...values } : shot)));
+    setEdited(true);
+  };
+
+  const clips = mode === "frames" ? frames.length : 1;
+  const perClip = model ? videoEstimate(model, durationSeconds, resolution, audio) : 0;
+  const estimate = Math.round(perClip * clips * 100) / 100;
   const budget = catalog.data?.budget;
   const committed = budget ? budget.spentUsd + budget.pendingUsd : 0;
   const overBudget = Boolean(budget && committed + estimate > budget.softLimitUsd);
+  const shotTotal = shots.reduce((sum, shot) => sum + shot.durationSeconds, 0);
+
   const blocker = useMemo(() => {
-    // A background refresh that fails keeps the list it already has.
     if (catalog.isError && !catalog.data) return catalog.error instanceof Error ? catalog.error.message : "The video models could not be loaded.";
     if (catalog.data && !catalog.data.enabled) return "Video is not connected yet. Add the FAL_KEY secret to the Supabase project, then open this again.";
-    if (overBudget && budget) return `This clip would pass this month's Canvas budget: ${formatUsd(committed)} of ${formatUsd(budget.softLimitUsd)} is already used or rendering.`;
+    if (overBudget && budget) return `${clips > 1 ? "These clips" : "This clip"} would pass this month's Canvas budget: ${formatUsd(committed)} of ${formatUsd(budget.softLimitUsd)} is already used or rendering.`;
     return null;
-  }, [budget, catalog.data, catalog.error, catalog.isError, committed, overBudget]);
+  }, [budget, catalog.data, catalog.error, catalog.isError, clips, committed, overBudget]);
+
+  const shotProblem = useMemo(() => {
+    if (!model || writing) return null;
+    const empty = shots.findIndex((shot) => !shot.prompt.trim());
+    if (empty >= 0) return shots.length > 1 ? `Shot ${empty + 1} needs a direction` : "Describe what happens in the shot";
+    const limit = mode === "multishot" ? model.shotPromptLimit : model.promptLimit;
+    const long = shots.findIndex((shot) => mergedShotLength(shot) > limit);
+    if (long >= 0) return `${shots.length > 1 ? `Shot ${long + 1}` : "The shot"} is too long for ${model.label}: keep it, with its line, under ${limit.toLocaleString()} characters`;
+    if (mode === "multishot" && shotTotal !== durationSeconds) return `The shots add up to ${shotTotal} seconds; make them ${durationSeconds}`;
+    return null;
+  }, [durationSeconds, mode, model, shotTotal, shots, writing]);
+
+  // A generated creator talking about a product reads as a real customer; that has to be disclosed.
+  const needsDisclosure = approach === "ugc" && !disclosed;
 
   const submit = async () => {
-    if (!model || !shot.trim() || blocker) return;
+    if (!model || blocker || shotProblem || writing || needsDisclosure) return;
     setSubmitting(true); setError(null);
     try {
       await onSubmit({
-        model: model.id, shot: shot.trim(), durationSeconds, resolution, audio: withSound,
-        dialogue: withSound && dialogue.trim() ? dialogue.trim() : undefined,
-        speaker: withSound && dialogue.trim() && speaker.trim() ? speaker.trim() : undefined,
-      });
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "The clip could not be started.");
+        approach, mode, model: model.id, durationSeconds, resolution, audio: withSound,
+        shots: shots.map((shot) => (withSound ? shot : { ...shot, dialogue: "", speaker: "" })),
+        lockedCharacters: locked,
+      }, (done, total) => setProgress({ done, total }));
+    } catch (submitFailure) {
+      setError(submitFailure instanceof Error ? submitFailure.message : "The clip could not be started.");
     } finally {
-      setSubmitting(false);
+      setSubmitting(false); setProgress(null);
     }
   };
 
+  const busy = submitting || writing;
+  const rewriteLabel = writtenFor && writtenFor !== autoKey ? `Rewrite for ${approachOption(approach).label}` : writtenFor ? "Rewrite" : "Write the shots";
+
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />Animate this picture</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? `Animate ${frames.length} frames` : "Animate this picture"}</DialogTitle>
           <DialogDescription>
-            The clip renders at fal in the background, usually in 2 to 6 minutes, and takes the picture's shape: a vertical picture makes a vertical clip.
+            Choose an approach. The shot writer reads the {several ? "frames" : "picture"}, the brand and the connected cards and drafts every shot; review it, then generate. Clips render at fal in 2 to 6 minutes and take each picture's shape.
           </DialogDescription>
         </DialogHeader>
 
@@ -115,110 +247,192 @@ export default function AnimateDialog({
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 size={16} className="animate-spin" />Loading the video models…</div>
         ) : (
           <div className="space-y-5">
-            <div className="flex gap-4">
-              {source && <img src={source.imageUrl} alt="" className="h-28 w-28 shrink-0 rounded-md border bg-muted object-contain" />}
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <Label htmlFor="animate-shot">What happens in the shot</Label>
-                <Textarea id="animate-shot" value={shot} onChange={(event) => setShot(event.target.value)} maxLength={2000} className="min-h-24"
-                  placeholder="Slow push-in. She looks up from the cup, smiles at camera and lifts it toward the lens. Warm morning light." />
-                <p className="text-[11px] text-muted-foreground">Describe the movement, the action and the camera. The picture already sets the look.</p>
-              </div>
+            <div role="radiogroup" aria-label="Approach" className="grid gap-2 sm:grid-cols-3">
+              {VIDEO_APPROACHES.map((option) => {
+                const Icon = APPROACH_ICONS[option.id];
+                const chosen = option.id === approach;
+                return (
+                  <button key={option.id} type="button" role="radio" aria-checked={chosen} aria-label={option.label} disabled={busy} onClick={() => applyApproach(option.id)}
+                    className={cn("flex flex-col gap-1.5 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                      chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                    <span className="flex items-center gap-2 text-sm font-semibold"><Icon size={15} className={chosen ? "text-primary" : "text-muted-foreground"} />{option.label}</span>
+                    <span className="text-[11px] leading-4 text-muted-foreground">{option.description}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Model</legend>
-              <div role="radiogroup" aria-label="Video model" className="grid gap-2 sm:grid-cols-3">
-                {models.map((item) => {
-                  const chosen = item.id === model?.id;
-                  return (
-                    <button key={item.id} type="button" role="radio" aria-checked={chosen} aria-label={`${item.label}, from ${formatUsd(lowestPerSecond(item))} per second`} onClick={() => setModelId(item.id)}
-                      className={cn("flex flex-col gap-1 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className="text-sm font-semibold">{item.label}</span>
-                        <span className="text-[11px] tabular-nums text-muted-foreground">from {formatUsd(lowestPerSecond(item))}/s</span>
-                      </span>
-                      <span className="text-[11px] leading-4 text-muted-foreground">{item.description}</span>
-                      {item.caveat && <span className="text-[11px] leading-4 text-amber-700 dark:text-amber-400">{item.caveat}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            {model && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <p className="text-sm font-medium" id="animate-length">Length</p>
-                  <div role="radiogroup" aria-labelledby="animate-length" className="flex gap-1.5">
-                    {model.durations.map((seconds) => (
-                      <Button key={seconds} type="button" size="sm" role="radio" aria-checked={seconds === durationSeconds}
-                        variant={seconds === durationSeconds ? "default" : "outline"} className="flex-1 tabular-nums" onClick={() => setDurationSeconds(seconds)}>
-                        {seconds}s
-                      </Button>
-                    ))}
-                  </div>
+            <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium">Model</p>
+                <div role="radiogroup" aria-label="Video model" className="grid gap-1.5 sm:grid-cols-3">
+                  {models.map((item) => {
+                    const chosen = item.id === model?.id;
+                    return (
+                      <button key={item.id} type="button" role="radio" aria-checked={chosen} aria-label={`${item.label}, from ${formatUsd(lowestPerSecond(item))} per second`} disabled={busy} onClick={() => setModelId(item.id)}
+                        className={cn("rounded-md border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60", chosen ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                        <span className="block text-xs font-semibold">{item.label}</span>
+                        <span className="block text-[11px] tabular-nums text-muted-foreground">from {formatUsd(lowestPerSecond(item))}/s</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="space-y-1.5">
-                  <p className="text-sm font-medium" id="animate-resolution">Resolution</p>
-                  <div role="radiogroup" aria-labelledby="animate-resolution" className="flex gap-1.5">
-                    {model.resolutions.map((value) => (
-                      <Button key={value} type="button" size="sm" role="radio" aria-checked={value === resolution}
-                        variant={value === resolution ? "default" : "outline"} className="flex-1" onClick={() => setResolution(value)}>
-                        {value}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
+                {model && <p className="text-[11px] leading-4 text-muted-foreground">{model.description}{model.caveat && <span className="text-amber-700 dark:text-amber-400"> {model.caveat}</span>}</p>}
               </div>
-            )}
-
-            {model && (
-              <div className="space-y-3 rounded-lg border p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Volume2 size={15} className="text-muted-foreground" />
-                    <div>
-                      <p className="text-sm font-medium">Sound</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {model.audio === "always" ? `${model.label} always makes sound, speech and lip-sync with the clip.` : model.audio === "none" ? `${model.label} makes silent clips.` : "Ambient sound and speech, made with the clip."}
-                      </p>
+              {model && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-medium" id="animate-length">{mode === "multishot" ? "Clip length" : several ? "Each clip" : "Length"}</p>
+                    <div role="radiogroup" aria-labelledby="animate-length" className="flex gap-1">
+                      {model.durations.map((seconds) => (
+                        <Button key={seconds} type="button" size="sm" role="radio" aria-checked={seconds === durationSeconds} disabled={busy}
+                          variant={seconds === durationSeconds ? "default" : "outline"} className="h-8 px-2.5 tabular-nums" onClick={() => setDurationSeconds(seconds)}>{seconds}s</Button>
+                      ))}
                     </div>
                   </div>
-                  {model.audio === "optional" && <Switch checked={audio} onCheckedChange={setAudio} aria-label="Sound" />}
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-medium" id="animate-resolution">Resolution</p>
+                    <div role="radiogroup" aria-labelledby="animate-resolution" className="flex gap-1">
+                      {model.resolutions.map((value) => (
+                        <Button key={value} type="button" size="sm" role="radio" aria-checked={value === resolution} disabled={busy}
+                          variant={value === resolution ? "default" : "outline"} className="h-8 px-2.5" onClick={() => setResolution(value)}>{value}</Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {model && (
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Volume2 size={15} className="text-muted-foreground" />
+                  <span className="text-sm font-medium">Sound</span>
+                  {model.audio === "optional" ? <Switch checked={audio} onCheckedChange={setAudio} disabled={busy} aria-label="Sound" /> : <span className="text-[11px] text-muted-foreground">{model.audio === "always" ? "always on, with lip-sync" : "silent"}</span>}
                 </div>
                 {withSound && (
-                  <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
-                    <div className="space-y-1">
-                      <Label htmlFor="animate-speaker" className="text-xs">Who speaks (optional)</Label>
-                      <Input id="animate-speaker" value={speaker} onChange={(event) => setSpeaker(event.target.value)} maxLength={80} placeholder="Ana" />
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground" id="animate-language">Lines in</span>
+                    <div role="radiogroup" aria-labelledby="animate-language" className="flex gap-1">
+                      {(["en", "es"] as const).map((value) => (
+                        <Button key={value} type="button" size="sm" role="radio" aria-checked={value === language} disabled={busy}
+                          variant={value === language ? "default" : "outline"} className="h-7 px-2.5 text-xs" onClick={() => setLanguage(value)}>{value === "en" ? "English" : "Español"}</Button>
+                      ))}
                     </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="animate-line" className="text-xs">Spoken line (optional)</Label>
-                      <Input id="animate-line" value={dialogue} onChange={(event) => setDialogue(event.target.value)} maxLength={500} placeholder="This is the coffee I wait all week for." />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground sm:col-span-2">The model chooses the voice. Keep the line short enough to say in {durationSeconds} seconds.</p>
                   </div>
                 )}
               </div>
             )}
 
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">{several ? "One clip per frame, in this order" : "Shots"}</p>
+                {!several && model?.multiShot && (
+                  <div role="radiogroup" aria-label="Shots" className="flex gap-1">
+                    {([["single", "One shot"], ["multishot", "Several shots in one clip"]] as const).map(([value, label]) => (
+                      <Button key={value} type="button" size="sm" role="radio" aria-checked={mode === value} disabled={busy}
+                        variant={mode === value ? "default" : "outline"} className="h-7 px-2.5 text-xs" onClick={() => setSingleMode(value)}>{label}</Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-muted-foreground">Reading:</span>
+                <span className="rounded-full border px-2 py-0.5">{several ? `${frames.length} frames` : "the picture"}</span>
+                {characters.map((character) => (
+                  <span key={character.id} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"><UserRound size={11} />{character.name}{character.assetId ? " · sheet" : ""}</span>
+                ))}
+                {brandReady && <span className="rounded-full border px-2 py-0.5">Brand context</span>}
+                {notes.map((note, index) => <span key={`${note.title}-${index}`} className="max-w-48 truncate rounded-full border px-2 py-0.5">{note.title || note.type.replace(/_/g, " ")}</span>)}
+              </div>
+              {approach === "storyboard" && !sheets.length && (
+                <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, upload their reference sheet, set it to Character in the Object panel, and connect it to the frames.</p>
+              )}
+              {sheets.length > 0 && model && (
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  {model.characterLock
+                    ? `${model.label} holds ${sheets.map((character) => character.name).join(" and ")} to ${sheets.length === 1 ? "the sheet" : "their sheets"} in every shot.`
+                    : `The writer describes ${sheets.map((character) => character.name).join(" and ")} from ${sheets.length === 1 ? "the sheet" : "their sheets"}. For a firmer lock on the face and wardrobe, choose Kling 3.0 Pro.`}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Shot directions</p>
+                {writing
+                  ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : "picture"}…</span>
+                  : <Button type="button" size="sm" variant={writtenFor && writtenFor !== autoKey ? "default" : "outline"} className="h-7 text-xs" disabled={!model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}><RefreshCw size={12} className="mr-1.5" />{rewriteLabel}</Button>}
+              </div>
+              {summary && <p className="text-[11px] leading-4 text-muted-foreground">{summary}</p>}
+              {writeError && <p role="alert" className="flex items-start gap-1.5 text-[11px] text-destructive"><AlertTriangle size={13} className="mt-px shrink-0" />{writeError}{/[.!?]$/.test(writeError) ? "" : "."} You can also write the shots yourself.</p>}
+              <div className="space-y-3">
+                {shots.map((shot, index) => (
+                  <div key={index} className={cn("space-y-1.5", shots.length > 1 && "border-t pt-3 first:border-t-0 first:pt-0")}>
+                    <div className="flex items-center gap-2">
+                      {mode === "frames" && frames[index] && <img src={frames[index].imageUrl} alt="" className="h-10 w-10 shrink-0 rounded border bg-muted object-cover" />}
+                      {mode !== "frames" && index === 0 && frames[0] && <img src={frames[0].imageUrl} alt="" className="h-10 w-10 shrink-0 rounded border bg-muted object-cover" />}
+                      <p className="min-w-0 flex-1 truncate text-xs font-semibold">
+                        {shots.length > 1 ? `Shot ${index + 1}` : "The shot"}
+                        {mode === "frames" && frames[index]?.title ? <span className="font-normal text-muted-foreground"> · {frames[index].title}</span> : null}
+                      </p>
+                      {mode === "multishot" && (
+                        <div className="flex items-center gap-1">
+                          <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Shorten shot ${index + 1}`} disabled={busy || shot.durationSeconds <= 1} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds - 1 })}><Minus size={11} /></Button>
+                          <span className="w-7 text-center text-xs tabular-nums">{shot.durationSeconds}s</span>
+                          <Button type="button" size="icon" variant="outline" className="h-6 w-6" aria-label={`Lengthen shot ${index + 1}`} disabled={busy} onClick={() => updateShot(index, { durationSeconds: shot.durationSeconds + 1 })}><Plus size={11} /></Button>
+                          {shots.length > 2 && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => current.filter((_, position) => position !== index)); setEdited(true); }}>Remove</Button>}
+                        </div>
+                      )}
+                    </div>
+                    <Textarea aria-label={shots.length > 1 ? `Shot ${index + 1} direction` : "Shot direction"} value={shot.prompt} disabled={writing} className="min-h-20 text-xs leading-5"
+                      placeholder={writing ? "" : "Camera, action beat by beat, light, sound. The picture already sets the look."}
+                      onChange={(event) => updateShot(index, { prompt: event.target.value })} />
+                    {withSound && (
+                      <div className="grid gap-1.5 sm:grid-cols-[140px_1fr]">
+                        <Input aria-label={`Who speaks in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.speaker} disabled={writing} maxLength={80} className="h-8 text-xs" placeholder="Who speaks" onChange={(event) => updateShot(index, { speaker: event.target.value })} />
+                        <Input aria-label={`Spoken line in ${shots.length > 1 ? `shot ${index + 1}` : "the shot"}`} value={shot.dialogue} disabled={writing} maxLength={300} className="h-8 text-xs" placeholder="Spoken line (optional)" onChange={(event) => updateShot(index, { dialogue: event.target.value })} />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {mode === "multishot" && (
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span className={cn("tabular-nums", shotTotal !== durationSeconds && "text-destructive")}>Shots add up to {shotTotal} of {durationSeconds} seconds</span>
+                  {shots.length < MAX_SHOTS && <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={busy} onClick={() => { setShots((current) => [...current, blankShot(1)]); setEdited(true); }}><Plus size={11} className="mr-1" />Add a shot</Button>}
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">The shot writer uses Canvas AI: about 1 to 3¢ each time it writes, nothing at fal.</p>
+            </div>
+
+            {approach === "ugc" && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                <p className="flex items-center gap-1.5 text-xs font-medium"><ShieldCheck size={13} className="text-amber-600 dark:text-amber-400" />Synthetic UGC</p>
+                <label className="mt-2 flex items-start gap-2 text-[11px] leading-4">
+                  <input type="checkbox" className="mt-0.5" checked={disclosed} disabled={submitting} onChange={(event) => setDisclosed(event.target.checked)} />
+                  <span>Confirm this will be published as AI-generated, not as a real customer.</span>
+                </label>
+                <p className="mt-2 rounded bg-background/60 px-2 py-1.5 text-[10px] leading-4"><span className="font-medium">Disclose it as:</span> “{SYNTHETIC_DISCLOSURE}”</p>
+              </div>
+            )}
+
             <div className={cn("rounded-lg border p-3 text-xs", overBudget ? "border-destructive/50 bg-destructive/5" : "bg-muted/40")}>
-              {model && <p><strong className="tabular-nums">About {formatUsd(estimate)}</strong> for this {durationSeconds}-second clip at {resolution}{withSound ? " with sound" : ""}.</p>}
+              {model && <p><strong className="tabular-nums">About {formatUsd(estimate)}</strong>{clips > 1 ? ` for ${clips} clips of ${durationSeconds} seconds (${formatUsd(perClip)} each)` : ` for this ${durationSeconds}-second clip`} at {resolution}{withSound ? " with sound" : ""}.</p>}
               {budget && <p className="mt-1 tabular-nums text-muted-foreground">This month: {formatUsd(committed)} of the {formatUsd(budget.softLimitUsd)} Canvas budget used or rendering. Estimates; fal's invoice is the final figure.</p>}
             </div>
 
-            {(blocker || error) && (
-              <p role="alert" className="flex items-start gap-2 text-xs text-destructive"><AlertTriangle size={14} className="mt-px shrink-0" />{error ?? blocker}</p>
+            {(blocker || error || (shotProblem && !writing && (writtenFor || edited))) && (
+              <p role="alert" className="flex items-start gap-2 text-xs text-destructive"><AlertTriangle size={14} className="mt-px shrink-0" />{error ?? blocker ?? shotProblem}</p>
             )}
           </div>
         )}
 
         <DialogFooter>
           <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="button" disabled={!model || !shot.trim() || Boolean(blocker) || submitting} onClick={() => void submit()}>
+          <Button type="button" disabled={!model || Boolean(blocker) || Boolean(shotProblem) || busy || needsDisclosure} onClick={() => void submit()}>
             {submitting ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Clapperboard size={14} className="mr-2" />}
-            {submitting ? "Starting…" : `Generate clip · ${formatUsd(estimate)}`}
+            {submitting ? (progress && progress.total > 1 ? `Starting clip ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : "Starting…") : `Generate ${clips > 1 ? `${clips} clips` : "clip"} · ${formatUsd(estimate)}`}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -14,7 +14,7 @@ import type { CreativeNodeType } from "./types";
  * being sure about.
  */
 
-const ARTWORK_NODE_TYPES: ReadonlySet<CreativeNodeType> = new Set(["image", "reference", "generation"]);
+const ARTWORK_NODE_TYPES: ReadonlySet<CreativeNodeType> = new Set(["image", "reference", "generation", "character"]);
 export const isArtworkNode = (type: CreativeNodeType) => ARTWORK_NODE_TYPES.has(type);
 
 export interface ExportCandidate {

@@ -43,7 +43,7 @@ export default function CommandPanel({
     setPermission(false);
   }, [command, open]);
 
-  const consent = command ? consentRequirement(command) : null;
+  const consent = command ? consentRequirement(command, selection) : null;
   const readiness = useMemo(
     () => (command ? checkCommand(command, values, selection, { permissionConfirmed: permission }) : null),
     [command, permission, selection, values],

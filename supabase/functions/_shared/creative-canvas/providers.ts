@@ -29,12 +29,15 @@ export function createOpenAIProvider(config: ProviderConfig, apiKey: string, fet
   return {
     id: "openai",
     capabilities: config.capabilities,
-    async generateText({ system, prompt, signal }) {
+    async generateText({ system, prompt, images = [], signal }) {
       const started = Date.now();
+      const input = images.length
+        ? [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.map((url) => ({ type: "input_image", image_url: url }))] }]
+        : prompt;
       const payload = await jsonOrError(await fetcher("https://api.openai.com/v1/responses", {
         method: "POST", signal,
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: config.textModel, instructions: system, input: prompt }),
+        body: JSON.stringify({ model: config.textModel, instructions: system, input }),
       }));
       return {
         provider: "openai", model: config.textModel!,
@@ -83,12 +86,15 @@ export function createAnthropicProvider(config: ProviderConfig, apiKey: string, 
   return {
     id: "anthropic",
     capabilities: config.capabilities,
-    async generateText({ system, prompt, signal }) {
+    async generateText({ system, prompt, images = [], signal }) {
       const started = Date.now();
+      const content = images.length
+        ? [...images.map((url) => { const part = dataUrlParts(url); return { type: "image", source: { type: "base64", media_type: part.mimeType, data: part.data } }; }), { type: "text", text: prompt }]
+        : prompt;
       const payload = await jsonOrError(await fetcher("https://api.anthropic.com/v1/messages", {
         method: "POST", signal,
         headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-        body: JSON.stringify({ model: config.textModel, max_tokens: 4096, system, messages: [{ role: "user", content: prompt }] }),
+        body: JSON.stringify({ model: config.textModel, max_tokens: 4096, system, messages: [{ role: "user", content }] }),
       }));
       return { provider: "anthropic", model: config.textModel!, outputText: payload.content?.filter((item: any) => item.type === "text").map((item: any) => item.text).join("\n") ?? "", providerRequestId: payload.id, inputTokens: payload.usage?.input_tokens, outputTokens: payload.usage?.output_tokens, durationMs: Date.now() - started };
     },
@@ -113,7 +119,7 @@ export function createGoogleProvider(config: ProviderConfig, apiKey: string, fet
   };
   return {
     id: "google", capabilities: config.capabilities,
-    generateText: ({ system, prompt, signal }) => generate(config.textModel!, system, prompt, [], signal),
+    generateText: ({ system, prompt, images = [], signal }) => generate(config.textModel!, system, prompt, images, signal),
     generateImage: ({ prompt, referenceDataUrls = [], signal }) => generate(config.imageModel!, "Create a production-ready image from the supplied creative direction.", prompt, referenceDataUrls, signal),
     editImage: ({ prompt, referenceDataUrls, signal }) => generate(config.imageModel!, "Edit the supplied reference while preserving elements not named in the instruction.", prompt, referenceDataUrls, signal),
   };

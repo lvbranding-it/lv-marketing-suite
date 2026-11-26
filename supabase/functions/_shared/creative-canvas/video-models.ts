@@ -12,14 +12,25 @@
 export type VideoModelId = "kling-4" | "seedance-2.5" | "kling-3-pro";
 export type VideoResolution = "720p" | "1080p";
 
+export interface VideoShot {
+  prompt: string;
+  durationSeconds: number;
+}
+
 export interface VideoRequest {
   /** A link fal can download the starting picture from (a signed URL). */
   imageUrl: string;
+  /** The single shot's direction. Empty when `shots` is given. */
   prompt: string;
+  /** The clip's length; for several shots, their total. */
   durationSeconds: number;
   resolution: VideoResolution;
   /** Sound with the clip, where the model lets you choose. */
   audio: boolean;
+  /** Several shots in one clip, in order. */
+  shots?: VideoShot[];
+  /** Character sheets (signed URLs) that hold each character's look, in @Element order. */
+  characterUrls?: string[];
 }
 
 export interface VideoModel {
@@ -34,6 +45,14 @@ export interface VideoModel {
   resolutions: VideoResolution[];
   /** "always": the model makes sound with every clip; "optional": a choice; "none": silent. */
   audio: "always" | "optional" | "none";
+  /** Can cut between several shots inside one clip. */
+  multiShot: boolean;
+  /** Can hold characters' looks from their sheets (fal "elements"). */
+  characterLock: boolean;
+  /** Characters a single shot's direction may run to. */
+  promptLimit: number;
+  /** Characters each shot of a multi-shot clip may run to. */
+  shotPromptLimit: number;
   /** US dollars per second of video, as fal lists it. */
   pricePerSecond: (resolution: VideoResolution, audio: boolean) => number;
   /** The JSON body fal's queue expects for this model. */
@@ -53,13 +72,26 @@ export const VIDEO_MODELS: VideoModel[] = [
     durations: DURATIONS,
     resolutions: ["720p", "1080p"],
     audio: "always",
+    multiShot: true,
+    characterLock: false,
+    promptLimit: 2000,
+    // fal: each shot's prompt is at most 512 characters.
+    shotPromptLimit: 512,
     pricePerSecond: (resolution) => (resolution === "1080p" ? 0.235 : 0.157),
-    input: (request) => ({
-      start_image_url: request.imageUrl,
-      prompt: request.prompt,
-      duration: request.durationSeconds,
-      resolution: request.resolution,
-    }),
+    // fal: "The video duration is the sum of the shot durations."
+    input: (request) => request.shots?.length
+      ? {
+        start_image_url: request.imageUrl,
+        multi_prompt: request.shots.map((shot) => ({ prompt: shot.prompt, duration: shot.durationSeconds })),
+        duration: request.durationSeconds,
+        resolution: request.resolution,
+      }
+      : {
+        start_image_url: request.imageUrl,
+        prompt: request.prompt,
+        duration: request.durationSeconds,
+        resolution: request.resolution,
+      },
   },
   {
     id: "seedance-2.5",
@@ -70,6 +102,10 @@ export const VIDEO_MODELS: VideoModel[] = [
     durations: DURATIONS,
     resolutions: ["720p", "1080p"],
     audio: "optional",
+    multiShot: false,
+    characterLock: false,
+    promptLimit: 2000,
+    shotPromptLimit: 0,
     // fal: "Generated audio does not change the price."
     pricePerSecond: (resolution) => (resolution === "1080p" ? 1.164 : 0.473),
     input: (request) => ({
@@ -90,12 +126,23 @@ export const VIDEO_MODELS: VideoModel[] = [
     // No resolution field: it renders at its own 1080p.
     resolutions: ["1080p"],
     audio: "optional",
+    multiShot: true,
+    characterLock: true,
+    promptLimit: 2000,
+    shotPromptLimit: 512,
     pricePerSecond: (_resolution, audio) => (audio ? 0.168 : 0.112),
+    // fal: "Either prompt or multi_prompt must be provided, but not both." Durations are strings here.
     input: (request) => ({
       start_image_url: request.imageUrl,
-      prompt: request.prompt,
+      ...(request.shots?.length
+        ? { multi_prompt: request.shots.map((shot) => ({ prompt: shot.prompt, duration: String(shot.durationSeconds) })) }
+        : { prompt: request.prompt }),
       duration: String(request.durationSeconds),
       generate_audio: request.audio,
+      // fal needs at least one reference image beside the frontal one; a sheet already shows every angle.
+      ...(request.characterUrls?.length
+        ? { elements: request.characterUrls.map((url) => ({ frontal_image_url: url, reference_image_urls: [url] })) }
+        : {}),
     }),
   },
 ];
@@ -113,14 +160,46 @@ export function estimateVideoCost(model: VideoModel, durationSeconds: number, re
   return Math.ceil(Math.round(cents * 1e6) / 1e6) / 100;
 }
 
+export const MAX_SHOTS = 5;
+export const MAX_CHARACTERS = 3;
+
 /** What is wrong with a request for this model, or null. */
 export function videoRequestProblem(model: VideoModel | undefined, request: Partial<VideoRequest>) {
   if (!model) return "Choose a video model";
-  if (!request.prompt?.trim()) return "Describe what happens in the shot";
-  if (request.prompt.length > 2500) return "Keep the shot description under 2,500 characters";
   if (!model.durations.includes(Number(request.durationSeconds))) return `${model.label} makes clips of ${model.durations.join(", ")} seconds here`;
   if (!request.resolution || !model.resolutions.includes(request.resolution)) return `${model.label} renders at ${model.resolutions.join(" or ")}`;
+  if (request.characterUrls?.length && !model.characterLock) return `${model.label} cannot hold characters from their sheets`;
+  if ((request.characterUrls?.length ?? 0) > MAX_CHARACTERS) return `Lock up to ${MAX_CHARACTERS} characters in one clip`;
+  if (request.shots?.length) {
+    if (!model.multiShot) return `${model.label} makes one shot per clip`;
+    if (request.shots.length < 2 || request.shots.length > MAX_SHOTS) return `A multi-shot clip has 2 to ${MAX_SHOTS} shots`;
+    for (const [index, shot] of request.shots.entries()) {
+      if (!shot.prompt?.trim()) return `Describe shot ${index + 1}`;
+      if (shot.prompt.length > model.shotPromptLimit) return `Shot ${index + 1} is ${shot.prompt.length} characters; ${model.label} takes ${model.shotPromptLimit} per shot`;
+      if (!Number.isInteger(shot.durationSeconds) || shot.durationSeconds < 1) return `Give shot ${index + 1} a length of at least 1 second`;
+    }
+    const total = request.shots.reduce((sum, shot) => sum + shot.durationSeconds, 0);
+    if (total !== Number(request.durationSeconds)) return `The shots add up to ${total} seconds; make them ${request.durationSeconds}`;
+    return null;
+  }
+  if (!request.prompt?.trim()) return "Describe what happens in the shot";
+  if (request.prompt.length > model.promptLimit) return `Keep the shot description under ${model.promptLimit.toLocaleString("en-US")} characters`;
   return null;
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Names the locked characters the way fal expects: the first sheet is
+ * @Element1, the second @Element2. The shot writer uses names, so a direction
+ * still reads naturally for a model that cannot lock characters.
+ */
+export function withCharacterElements(prompt: string, names: string[]) {
+  return names.reduce((text, name, index) => {
+    const trimmed = name.trim();
+    if (!trimmed) return text;
+    return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(trimmed)}(?![\\p{L}\\p{N}])`, "giu"), `@Element${index + 1}`);
+  }, prompt);
 }
 
 /** The catalog as the browser sees it: no functions, prices spelled out. */
@@ -133,6 +212,10 @@ export function videoCatalog() {
     durations: model.durations,
     resolutions: model.resolutions,
     audio: model.audio,
+    multiShot: model.multiShot,
+    characterLock: model.characterLock,
+    promptLimit: model.promptLimit,
+    shotPromptLimit: model.shotPromptLimit,
     prices: Object.fromEntries(model.resolutions.map((resolution) => [resolution, {
       withAudio: model.pricePerSecond(resolution, true),
       withoutAudio: model.pricePerSecond(resolution, false),

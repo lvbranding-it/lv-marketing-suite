@@ -8,7 +8,7 @@ const TYPE_LABELS: Record<CreativeNodeType, string> = {
   text: "Text block", image: "Image", reference: "Reference", brand_context: "Brand context",
   creative_direction: "Creative direction", palette: "Color palette", typography: "Typography",
   conversation: "AI conversation", decision: "Decision", export_frame: "Export frame", generation: "Generation",
-  video: "Video clip", creator_profile: "Creator profile", ugc_brief: "UGC brief", hook_bank: "Hook bank", ugc_script: "Script",
+  video: "Video clip", character: "Character", creator_profile: "Creator profile", ugc_brief: "UGC brief", hook_bank: "Hook bank", ugc_script: "Script",
   talking_points: "Talking points", shot_list: "Shot list", storyboard: "Storyboard", raw_footage: "Raw footage",
   transcript: "Transcript", claim_disclosure: "Claims & disclosure", platform_adaptation: "Platform adaptation",
   performance_result: "Performance", usage_rights: "Usage rights",
@@ -47,8 +47,8 @@ function CreativeNodeCard({ id, data, selected }: NodeProps<CreativeFlowNode>) {
         ) : data.assetUrl && <img src={data.assetUrl} alt={data.title} className="creative-shape__image" draggable={false} onLoad={(event) => fitNodeToAsset(id, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} />}
         {data.nodeType === "palette" && <div className="creative-shape__swatch" style={{ background: data.accent }}><button type="button" className="nodrag" aria-label={`Copy ${data.accent}`} onClick={() => void navigator.clipboard.writeText(data.accent)}>{data.accent}</button></div>}
         <input aria-label={`${label} title`} className="creative-shape__title nodrag nowheel" value={data.title} onChange={(event) => updateNodeData(id, { title: event.target.value })} />
-        <textarea aria-label={`${label} content`} className="creative-shape__body nodrag nowheel" value={data.body} placeholder={data.nodeType === "reference" ? "Reference notes…" : "Add strategic context…"} onChange={(event) => updateNodeData(id, { body: event.target.value })} />
-        {(data.nodeType === "reference" || data.nodeType === "image") && <label className="creative-shape__context nodrag"><input type="checkbox" checked={data.includeInContext} onChange={(event) => updateNodeData(id, { includeInContext: event.target.checked })} />Include in AI context</label>}
+        <textarea aria-label={`${label} content`} className="creative-shape__body nodrag nowheel" value={data.body} placeholder={data.nodeType === "reference" ? "Reference notes…" : data.nodeType === "character" ? "Voice and accent, personality, how they move, what never changes…" : "Add strategic context…"} onChange={(event) => updateNodeData(id, { body: event.target.value })} />
+        {(data.nodeType === "reference" || data.nodeType === "image" || data.nodeType === "character") && <label className="creative-shape__context nodrag"><input type="checkbox" checked={data.includeInContext} onChange={(event) => updateNodeData(id, { includeInContext: event.target.checked })} />Include in AI context</label>}
       </article>
       <Handle type="source" position={Position.Right} className="creative-flow-handle" />
     </>
@@ -67,6 +67,7 @@ export const creativeNodeTypes: NodeTypes = {
   decision: CreativeNodeCard,
   generation: CreativeNodeCard,
   video: CreativeNodeCard,
+  character: CreativeNodeCard,
   export_frame: CreativeNodeCard,
   creator_profile: CreativeNodeCard,
   ugc_brief: CreativeNodeCard,

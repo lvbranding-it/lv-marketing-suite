@@ -26,6 +26,18 @@ const MAX_IMAGE_PROMPT_CHARS = 2_400;
 const SINGLE_OUTPUT = "Return exactly one finished image. Do not produce a collage, grid, contact sheet, split screen, side-by-side layout or before-and-after pair, do not divide the frame into panels, and do not include the reference images themselves anywhere in the output.";
 
 /**
+ * The command that wants panels: a character reference sheet
+ * (src/lib/creative-canvas/commands/characters.ts). It opts out of the
+ * one-picture rule with a rule of its own, which is about the thing a sheet
+ * exists for: the same character in every panel. Its panel list and the
+ * character's description need more room than an ordinary instruction.
+ */
+const SHEET_COMMANDS = new Set(["charactersheet"]);
+const SHEET_OUTPUT = "Return exactly one image: a single character reference sheet laid out as clean, clearly separated panels on a plain light neutral background, like a professional model sheet. The same character appears in every panel with an identical face, hair, build, skin tone, wardrobe and props; only the pose, angle or expression changes. Keep the panels evenly lit and uncluttered. The only text is the character's name as a title and short view labels such as FRONT, SIDE and BACK; no paragraphs, no watermarks, no logos. Do not show the reference images themselves as panels.";
+const MAX_SHEET_PROMPT_CHARS = 3_200;
+const MAX_SHEET_INSTRUCTION_CHARS = 1_900;
+
+/**
  * Brand fields that describe how a picture should look, not how copy reads,
  * with the words an image model is given for each. A field name like
  * `brandName` means nothing to a picture model; "Brand" and "Avoid" do.
@@ -44,7 +56,7 @@ const VISUAL_BRAND_FIELDS = [
  * a generation card's text can be an error message. None of it describes what
  * to draw, so it is kept out of an image prompt.
  */
-const PICTURE_CARD_TYPES = new Set(["image", "reference", "generation"]);
+const PICTURE_CARD_TYPES = new Set(["image", "reference", "generation", "character"]);
 
 const describesPicture = (node: Record<string, unknown>) =>
   !PICTURE_CARD_TYPES.has(String(node.type)) && !node.assetId;
@@ -138,11 +150,15 @@ export function buildCreativeContext(request: CreativeRequest, project?: Project
       ? "Adapt the selected Spanish copy into natural, market-aware English."
       : `Perform this creative operation: ${request.operation.replaceAll("_", " ")}.`;
   const enhancedPrompt = `${operationInstruction}\n\nProject context:\n${serialized}\n\nOriginal user instruction:\n${cleanText(request.instruction, 8_000)}`;
+  // The pictures arrive after the text with no names of their own; this says
+  // which card each one is, so "the second image" and a card's title agree.
+  const pictures = pictureList(request.referenceAssetIds ?? [], [...selected, ...inherited]);
   return {
     systemInstructions: LV_CANVAS_SYSTEM,
     structuredContext,
     enhancedPrompt,
     imagePrompt: buildImagePrompt(request, selected, inherited, project),
+    visionPrompt: pictures ? `${enhancedPrompt}\n\nAttached pictures, in the order they follow. Look at them: they are what this request is about.\n${pictures}` : enhancedPrompt,
     manifest: {
       selectedObjectIds: included.map((node) => node.id),
       excludedObjectIds: excluded.map((node) => node.id),
@@ -188,23 +204,31 @@ const cardLine = (node: Record<string, unknown>, max: number) => {
  * 3 and 6 are never trimmed; the cap comes out of 4 and 5. A long prompt does
  * not make a more faithful picture, it makes a vaguer one.
  */
+/** "Image 1: <card title>" for each attached picture, in the order they are sent. */
+function pictureList(references: string[], nodes: Array<Record<string, unknown>>) {
+  const titleFor = (assetId: string) => {
+    const match = nodes.find((node) => node.assetId === assetId);
+    return typeof match?.title === "string" && match.title.trim() ? match.title.trim().slice(0, 80) : "untitled";
+  };
+  return references.map((assetId, index) => `Image ${index + 1}: ${titleFor(assetId)}`).join("\n");
+}
+
 function buildImagePrompt(
   request: CreativeRequest,
   selected: Array<Record<string, unknown>>,
   inherited: Array<Record<string, unknown>>,
   project?: ProjectContext,
 ): string {
-  const references = request.referenceAssetIds ?? [];
-  const titleFor = (assetId: string) => {
-    const match = [...selected, ...inherited].find((node) => node.assetId === assetId);
-    return typeof match?.title === "string" && match.title.trim() ? match.title.trim().slice(0, 80) : "untitled";
-  };
-  const imageList = references.map((assetId, index) => `Image ${index + 1}: ${titleFor(assetId)}`).join("\n");
-  // The instruction gets up to 1,200 characters, less whatever the fixed parts
-  // need, so the whole prompt stays inside the cap with four images attached.
+  const imageList = pictureList(request.referenceAssetIds ?? [], [...selected, ...inherited]);
+  const sheet = SHEET_COMMANDS.has(String(request.command?.commandId ?? ""));
+  const output = sheet ? SHEET_OUTPUT : SINGLE_OUTPUT;
+  const cap = sheet ? MAX_SHEET_PROMPT_CHARS : MAX_IMAGE_PROMPT_CHARS;
+  // The instruction gets up to 1,200 characters (a sheet 1,900), less whatever
+  // the fixed parts need, so the whole prompt stays inside the cap with four
+  // images attached.
   const instructionRoom = Math.min(
-    1_200,
-    MAX_IMAGE_PROMPT_CHARS - imageList.length - LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length - SINGLE_OUTPUT.length - 8,
+    sheet ? MAX_SHEET_INSTRUCTION_CHARS : 1_200,
+    cap - imageList.length - LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length - output.length - 8,
   );
   const head = [cleanText(request.instruction, instructionRoom) as string, imageList].filter(Boolean);
 
@@ -232,7 +256,7 @@ function buildImagePrompt(
   if (direction.length) context.push(`Creative direction — ${direction.join("; ")}`);
 
   const opening = head.join("\n\n");
-  const fixed = opening.length + LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length + SINGLE_OUTPUT.length + 6;
-  const middle = context.join("\n\n").slice(0, Math.max(0, MAX_IMAGE_PROMPT_CHARS - fixed - 2));
-  return [opening, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL, middle, SINGLE_OUTPUT].filter(Boolean).join("\n\n");
+  const fixed = opening.length + LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length + output.length + 6;
+  const middle = context.join("\n\n").slice(0, Math.max(0, cap - fixed - 2));
+  return [opening, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL, middle, output].filter(Boolean).join("\n\n");
 }

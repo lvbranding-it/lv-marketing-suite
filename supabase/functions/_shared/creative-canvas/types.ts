@@ -66,6 +66,11 @@ export interface CreativeRequest {
   language?: "en" | "es";
   market?: string;
   referenceAssetIds?: string[];
+  /**
+   * The reference pictures shrunk by the browser for a model that looks at them
+   * (visual critique), as data URLs in referenceAssetIds order.
+   */
+  visionImages?: string[];
   placement?: { x: number; y: number };
   /** Shape to generate at. Without it every image came out 3:2 landscape. */
   aspect?: CreativeAspect;
@@ -121,6 +126,8 @@ export interface PreparedContext {
   enhancedPrompt: string;
   /** The short, instruction-first prompt image models get instead. */
   imagePrompt: string;
+  /** The text prompt plus which attached picture is which, for a model that looks at them. */
+  visionPrompt: string;
   manifest: ContextManifest;
 }
 
@@ -147,7 +154,8 @@ export interface ProviderConfig {
 export interface CreativeAIProvider {
   id: ProviderId;
   capabilities: ProviderCapability[];
-  generateText(request: { system: string; prompt: string; signal: AbortSignal }): Promise<NormalizedResult>;
+  /** `images` are data URLs the model looks at alongside the prompt, in order. */
+  generateText(request: { system: string; prompt: string; images?: string[]; signal: AbortSignal }): Promise<NormalizedResult>;
   generateImage?(request: { prompt: string; referenceDataUrls?: string[]; aspect?: CreativeAspect; signal: AbortSignal }): Promise<NormalizedResult>;
   editImage?(request: { prompt: string; referenceDataUrls: string[]; aspect?: CreativeAspect; signal: AbortSignal }): Promise<NormalizedResult>;
 }

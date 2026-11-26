@@ -10,8 +10,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const allowedOperations = new Set(["generate_image", "edit_image", "variations", "campaign_concept", "write_copy", "rewrite", "shorten", "expand", "adapt_en_es", "adapt_es_en", "visual_critique", "compare_concepts", "recommend_direction", "creative_rationale", "production_prompt"]);
 
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: CORS }); }
+/** A picture shrunk by the browser for a model to look at (see src/lib/creative-canvas/vision-image.ts). */
+const VISION_IMAGE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+/** Claude refuses an image over 5 MB; base64 is what is counted. */
+const MAX_VISION_IMAGE_CHARS = 5_000_000;
+
 function validate(body: any): CreativeRequest {
-  if (JSON.stringify(body ?? {}).length > 200_000) throw Object.assign(new Error("Creative request is too large"), { status: 413 });
+  // The pictures are measured on their own; the cap is for the text of the request.
+  const { visionImages, ...rest } = body ?? {};
+  if (JSON.stringify(rest).length > 200_000) throw Object.assign(new Error("Creative request is too large"), { status: 413 });
+  if (visionImages != null && (!Array.isArray(visionImages) || visionImages.length > 4 || visionImages.some((image: unknown) => typeof image !== "string" || image.length > 2_000_000 || !VISION_IMAGE.test(image)))) {
+    throw Object.assign(new Error("The pictures for analysis could not be read"), { status: 400 });
+  }
   if (!body || !UUID.test(body.projectId) || !UUID.test(body.canvasId) || !UUID.test(body.orgId)) throw Object.assign(new Error("Invalid project scope"), { status: 400 });
   if (!allowedOperations.has(body.operation) || typeof body.instruction !== "string" || !body.instruction.trim() || body.instruction.length > 8000) throw Object.assign(new Error("Invalid creative request"), { status: 400 });
   if (typeof body.idempotencyKey !== "string" || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 160) throw Object.assign(new Error("Invalid idempotency key"), { status: 400 });
@@ -101,9 +111,14 @@ serve(async (req) => {
       brandSnapshot: (projectRecord.brand_snapshot ?? undefined) as Record<string, unknown> | undefined,
     } : undefined);
     const capability = requiredCapability(body.operation);
+    // A critique looks at the pictures it is about. The browser sends them
+    // shrunk, in reference order; without them (an older page) the stored
+    // originals are used where they fit the model's limit.
+    const browserPictures = capability === "vision" && body.visionImages?.length === (body.referenceAssetIds?.length ?? 0) ? body.visionImages ?? [] : [];
+    const looksAtPictures = capability === "vision" && Boolean(body.referenceAssetIds?.length);
     // Image models get the short, instruction-first prompt; the lineage row
     // records the prompt that was actually sent rather than one nobody used.
-    const promptForModel = capability.startsWith("image_") ? prepared.imagePrompt : prepared.enhancedPrompt;
+    const promptForModel = capability.startsWith("image_") ? prepared.imagePrompt : looksAtPictures ? prepared.visionPrompt : prepared.enhancedPrompt;
     const { data: generation, error: insertError } = await db.from("ai_generations").insert({
       project_id: body.projectId, canvas_id: body.canvasId, org_id: body.orgId, user_id: auth.user.id,
       provider: providerConfig.id, model: capability.startsWith("image_") ? providerConfig.imageModel : providerConfig.textModel,
@@ -134,6 +149,8 @@ serve(async (req) => {
       for (const assetId of body.referenceAssetIds) {
         const asset = byId.get(assetId);
         if (!asset) throw Object.assign(new Error("One or more reference assets are unavailable"), { code: "INVALID_REFERENCE", status: 400 });
+        // Only image models and a critique without browser pictures need the files themselves.
+        if (!capability.startsWith("image_") && (!looksAtPictures || browserPictures.length)) continue;
         const { data: file, error: downloadError } = await db.storage.from("creative-canvas-assets").download(asset.storage_path);
         if (downloadError || !file) throw Object.assign(new Error("Reference asset could not be loaded"), { code: "REFERENCE_LOAD_FAILED", status: 502 });
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -142,6 +159,10 @@ serve(async (req) => {
         referenceDataUrls.push(`data:${asset.mime_type};base64,${btoa(binary)}`);
       }
     }
+    // All the pictures or none: a partial set would no longer match the numbered list in the prompt.
+    const visionImages = !looksAtPictures ? [] : browserPictures.length ? browserPictures
+      : referenceDataUrls.length && referenceDataUrls.every((url) => url.length <= MAX_VISION_IMAGE_CHARS) ? referenceDataUrls : [];
+    const sentPrompt = capability.startsWith("image_") ? promptForModel : visionImages.length ? prepared.visionPrompt : prepared.enhancedPrompt;
     let result;
     try {
       if (capability === "image_edit" && !referenceDataUrls.length) throw Object.assign(new Error("Image editing requires a selected reference asset"), { code: "REFERENCE_REQUIRED", status: 400 });
@@ -149,7 +170,7 @@ serve(async (req) => {
         ? await provider.generateImage!({ prompt: promptForModel, referenceDataUrls, aspect: body.aspect, signal: controller.signal })
         : capability === "image_edit"
           ? await provider.editImage!({ prompt: promptForModel, referenceDataUrls, aspect: body.aspect, signal: controller.signal })
-        : await provider.generateText({ system: prepared.systemInstructions, prompt: prepared.enhancedPrompt, signal: controller.signal });
+        : await provider.generateText({ system: prepared.systemInstructions, prompt: sentPrompt, images: visionImages, signal: controller.signal });
     } finally { clearTimeout(timeout); }
     const cost = estimateCost(result.provider, body.operation, result.inputTokens, result.outputTokens);
     let outputAsset: any = null;
@@ -170,7 +191,7 @@ serve(async (req) => {
       const { data: signed } = await db.storage.from("creative-canvas-assets").createSignedUrl(storagePath, 3600);
       outputSignedUrl = signed?.signedUrl ?? null;
     }
-    const { data: completed } = await db.from("ai_generations").update({ status: "completed", output_asset_id: outputAsset?.id ?? null, output_text: result.outputText ?? null, input_tokens: result.inputTokens ?? null, output_tokens: result.outputTokens ?? null, estimated_cost_usd: cost, duration_ms: result.durationMs, provider_request_id: result.providerRequestId ?? null }).eq("id", generation.id).select().single();
+    const { data: completed } = await db.from("ai_generations").update({ status: "completed", enhanced_prompt: sentPrompt, output_asset_id: outputAsset?.id ?? null, output_text: result.outputText ?? null, input_tokens: result.inputTokens ?? null, output_tokens: result.outputTokens ?? null, estimated_cost_usd: cost, duration_ms: result.durationMs, provider_request_id: result.providerRequestId ?? null }).eq("id", generation.id).select().single();
     await db.from("ai_usage_ledger").insert({ organization_id: body.orgId, project_id: body.projectId, user_id: auth.user.id, generation_id: generation.id, provider: result.provider, model: result.model, usage_type: requiredCapability(body.operation), quantity: 1, estimated_cost_usd: cost });
     return json({ generation: completed, asset: outputAsset ? { ...outputAsset, signedUrl: outputSignedUrl } : null, budget: { monthTotalUsd: monthTotal + cost, softLimitUsd: config.monthlyBudgetUsd, warning: (monthTotal + cost) / config.monthlyBudgetUsd * 100 >= config.warningPercent } });
   } catch (error) {

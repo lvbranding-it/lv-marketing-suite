@@ -396,7 +396,8 @@
 .creative-shape__image { min-height: 0; width: 100%; flex: 1; object-fit: cover; }
 .creative-shape__image + .creative-shape__title { padding-top: 8px; }
 .creative-shape--image .creative-shape__image,
-.creative-shape--reference .creative-shape__image {
+.creative-shape--reference .creative-shape__image,
+.creative-shape--character .creative-shape__image {
   height: auto;
   flex: 0 0 auto;
   object-fit: contain;
@@ -408,7 +409,8 @@
 .creative-shape__rendering--failed strong { color: #7e1930; }
 .creative-shape--image .creative-shape__body,
 .creative-shape--reference .creative-shape__body,
-.creative-shape--video .creative-shape__body {
+.creative-shape--video .creative-shape__body,
+.creative-shape--character .creative-shape__body {
   min-height: 48px;
   max-height: 48px;
   flex: 0 0 48px;

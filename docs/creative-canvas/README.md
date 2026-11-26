@@ -41,7 +41,8 @@ The feature follows the current React/Vite/Supabase architecture:
 3. LV Intelligence excludes objects whose `includeInAiContext` flag is false, caps context size, preserves the original instruction, and records a context manifest.
 4. Deterministic routing chooses an enabled provider that declares the required capability. An explicit unsupported provider request fails visibly.
 5. A generation moves from queued to processing to completed, failed, or cancelled. Failed records are retained.
-6. Text results become editable text objects. Image results are stored in the private bucket, registered as assets and versions, signed, then placed on the canvas.
+6. Visual critique (Analyze direction, and the commands built on it) looks at the selected pictures: the browser shrinks them to about 1024 px and sends them with the request, and the prompt names which card each picture is. A page from before this change gets the stored originals instead, when they fit the model's 5 MB limit.
+7. Text results become editable text objects. Image results are stored in the private bucket, registered as assets and versions, signed, then placed on the canvas.
 
 No provider is asked for or returns hidden chain-of-thought. Logs contain request IDs, statuses, codes, and duration, not full client prompts or image payloads.
 
@@ -131,13 +132,29 @@ How it runs:
 - The clip is checked to be an MP4, stored at `org/project/generated/<generation id>.mp4` in the private bucket (a retry overwrites rather than duplicating), registered as a `creative_assets` row whose parent is the picture, and charged once to `ai_usage_ledger` (`usage_type = 'video_generation'`, quantity in seconds). Refusals and failed jobs are not charged.
 - fal is asked to keep its own copy for 30 days. Once the clip's address is known it is saved on the job, so a failed copy can be retried after fal's one-hour result window. A job still unfinished after three hours is cancelled and marked failed.
 
+### Approaches and the shot writer
+
+The dialog offers three approaches, each with its own direction guide (`supabase/functions/_shared/creative-canvas/video-direction.ts`):
+
+- **UGC product**: a creator on a phone; handheld, natural light, talking to camera, a hook in the first seconds. Defaults to Kling 4.0, 10 seconds.
+- **Storyboard**: shots that tell one story with the same characters. Select several frames (up to 8) for one clip per frame, played in the order of their Then arrows (or left to right); the clips land under their frames, joined by Then arrows. With one picture it plans several shots cut inside one clip (Kling 4.0 or 3.0 Pro).
+- **Commercial ad**: controlled camera moves, crafted light, the product as the hero, a held final frame for an end card. Defaults to Kling 4.0, 8 seconds.
+
+When an approach is chosen, the `direct` action writes the shots: the browser shrinks the frames and any character sheets to about 1024 px, and the enabled vision provider (Claude by default) reads them with the brand context and the text of every card selected with or connected to the frames, then returns camera, action, light, sound and lines per shot. It costs a few cents through the Canvas AI ledger (`operation = 'direct_video'`), never touches fal, and its directions are editable. It rewrites by itself only while nobody has edited them.
+
+**Making a character sheet.** The `/charactersheet` command (Commands, or type `/character`) generates one: choose what it is for (Storyboard · story character, UGC product · creator, or Commercial ad · talent), name the character, describe them, and optionally add wardrobe, voice and a style. Each choice asks for the panels that kind of video needs: a full turnaround, head studies, expressions, wardrobe breakdown and palette for a story character; selfie angles, product in hand and talking-to-camera expressions for a creator; a hero portrait, product interaction and campaign styling for talent. It is the one picture Canvas makes as panels: the server swaps its one-picture rule for a sheet rule when the command is `charactersheet` (`context.ts`), and allows the sheet a longer prompt. The result lands as a Character card named after the character, carrying the description, wardrobe and voice as its notes. Selecting a picture to base the character on brings the likeness consent with it; from words alone, none is needed.
+
+**UGC clips are disclosed.** The UGC approach in Animate asks for confirmation that the clip will be published as AI-generated, with the same wording the synthetic UGC commands carry: "Created with AI. Not a real customer or a record of a real experience."
+
+**Characters.** Upload a reference sheet, set it to **Character sheet** in the Object panel (Use this picture as), name the card after the character and note their voice and personality, and connect it to the frames. The writer holds every shot to the sheet. Kling 3.0 Pro also receives up to three sheets as fal elements (`@Element1`, `@Element2`), which locks the face and wardrobe more firmly; its speech is English or Chinese only. A character sheet is artwork, so it also travels as a reference when frames are generated as images.
+
 The model catalog, its fal endpoints, fields and per-second prices live in `supabase/functions/_shared/creative-canvas/video-models.ts`. Add or retire a model there; the dialog reads the catalog from the server, and `src/lib/creative-canvas/video.ts` works the price on the button from the same figures (a test keeps the two identical).
 
 Setup:
 
 ```bash
 supabase secrets set FAL_KEY=...
-supabase secrets set CREATIVE_CANVAS_MAX_VIDEO_JOBS=4   # optional: clips rendering at once per organization
+supabase secrets set CREATIVE_CANVAS_MAX_VIDEO_JOBS=8   # optional: clips rendering at once per organization (default 8, one storyboard)
 ```
 
 Deploy in this order: `supabase/migrations/20261125120000_creative_canvas_video.sql` (fal provider, job columns, MP4/MP3/WAV assets, bucket up to 300 MB) → `creative-canvas-video` and `creative-canvas-generate` → frontend. The project-wide Storage upload limit (Supabase dashboard, Storage, Settings) also caps every bucket: long 1080p clips can approach a 50 MB limit, so raise it if clips fail with "over the Storage upload limit".
@@ -183,7 +200,7 @@ Deploy in this order: reconciled/additive migration → bucket policies → Edge
 - React Flow Community provides the viewport, selection, edges, resize handles, controls, and minimap. LV-owned code provides semantic nodes, grouping, ordering, duplicate/copy/paste/delete, undo/redo, persistence, and selection export.
 - Export is client-side at visible 2× quality. PDF wraps the lossless PNG render; a server rendering service is future work.
 - Structured decisions and version tables are implemented. The first UI surfaces generation lineage/usage but a full visual parent-comparison slider and restore UI remain phase two.
-- Video is image-to-clip only: no script, characters, fixed voices, stitching or editing export yet. No public client portal, masking, advanced vector editing, Figma/Adobe sync, autonomous agents, billing, marketplace, or mobile app is included.
+- Video works from pictures already on the canvas: no script-to-scenes planning, fixed character voices, stitched final cut or editing export yet. No public client portal, masking, advanced vector editing, Figma/Adobe sync, autonomous agents, billing, marketplace, or mobile app is included.
 
 ## Recommended phase two
 

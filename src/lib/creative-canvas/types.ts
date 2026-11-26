@@ -4,6 +4,9 @@ export const CREATIVE_NODE_TYPES = [
   // A clip animated from a picture. Not artwork: it is never sent to an image
   // model or flattened into a picture export.
   "video",
+  // A character's reference sheet. Artwork, so it travels to image models when
+  // frames are made, and the shot writer holds the character to it in every shot.
+  "character",
   // UGC production blocks. A UGC campaign has its own vocabulary — a hook bank
   // is not a text card, and a usage-rights record is not a note — and naming
   // them is what lets a command find the right one and a person read a canvas.
@@ -79,7 +82,7 @@ export interface CreativeGeneration {
   /** fal runs the video models; it is never a choice in the AI bar. */
   provider: Exclude<CreativeProvider, "auto"> | "fal";
   model: string;
-  operation: CreativeOperation | "generate_video";
+  operation: CreativeOperation | "generate_video" | "direct_video";
   status: "draft" | "queued" | "processing" | "completed" | "failed" | "cancelled";
   original_instruction: string;
   output_text: string | null;
@@ -107,6 +110,12 @@ export interface VideoModelOption {
   durations: number[];
   resolutions: string[];
   audio: "always" | "optional" | "none";
+  /** Can cut between several shots inside one clip. */
+  multiShot: boolean;
+  /** Can hold characters' looks from their sheets. */
+  characterLock: boolean;
+  promptLimit: number;
+  shotPromptLimit: number;
   prices: Record<string, { withAudio: number; withoutAudio: number }>;
 }
 

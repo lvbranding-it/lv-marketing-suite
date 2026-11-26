@@ -123,7 +123,14 @@ const CONSENT: Record<CommandSafety, ConsentRequirement | null> = {
   },
 };
 
-export const consentRequirement = (command: CommandDefinition): ConsentRequirement | null => CONSENT[command.safety];
+/** The pictures a command will actually send: matching type, stored artwork, not muted. */
+const sentPictures = (command: CommandDefinition, selection: CommandSelectionItem[]) =>
+  selection.filter((item) => item.assetId && item.includeInContext !== false && (!command.selection?.types.length || command.selection.types.includes(item.nodeType)));
+
+export const consentRequirement = (command: CommandDefinition, selection: CommandSelectionItem[] = []): ConsentRequirement | null =>
+  command.safety === "standard" && command.likenessFromSelection && sentPictures(command, selection).length
+    ? CONSENT.person_likeness
+    : CONSENT[command.safety];
 
 export interface CommandReadiness {
   ok: boolean;
@@ -182,7 +189,7 @@ export function checkCommand(
     }
   }
 
-  const consent = consentRequirement(command);
+  const consent = consentRequirement(command, selection);
   if (consent && !options.permissionConfirmed) problems.push(consent.confirmation);
 
   const referenceAssetIds = [...new Set(
