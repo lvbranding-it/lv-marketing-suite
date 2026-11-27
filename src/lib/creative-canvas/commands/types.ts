@@ -151,6 +151,8 @@ export interface CommandContext {
   selectionText: string[];
   brandName?: string;
   language?: string;
+  /** How many selected pictures travel with the request. Set when the request is built. */
+  pictureCount?: number;
 }
 
 export const ASPECT_INPUT: CommandInput = {

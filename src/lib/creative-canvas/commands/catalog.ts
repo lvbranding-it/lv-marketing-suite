@@ -320,11 +320,16 @@ const LIVE: CommandDefinition[] = [
     safety: "standard",
     status: "live",
     runs: (values) => Number(values.count ?? 6),
+    // No brand line: the server already names the brand as context, and a
+    // second "Brand:" at the top of a board with nothing else to draw came back
+    // as frames of the brand's own stationery.
     instruction: (values, context) => [
       `One frame from a mood board establishing this direction: ${text(values.theme)}.`,
-      "Make this frame a distinct facet of the direction — a different subject, scale or texture from a literal restatement of the brief.",
+      context.pictureCount
+        ? `The attached ${context.pictureCount === 1 ? "picture shows" : "pictures show"} what this mood board is for. Keep the frame in that world: its subject, colours, materials, textures, setting and the people it is for. When the frame shows the subject itself, reproduce it exactly as it appears, label included; other frames can be the details, textures and moments around it.`
+        : "",
+      "Make this frame a distinct facet of the direction: vary the scale, angle, texture or moment rather than restating the brief literally.",
       text(values.avoid) ? `Avoid: ${text(values.avoid)}.` : "",
-      context.brandName ? `Brand: ${context.brandName}.` : "",
       NO_TEXT,
     ].filter(Boolean).join("\n\n"),
   },

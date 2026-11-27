@@ -179,6 +179,12 @@ export function checkCommand(
     } else if (rule.max && counted.length > rule.max) {
       problems.push(`This command takes at most ${rule.max} object${rule.max === 1 ? "" : "s"}; ${counted.length} are selected.`);
     }
+
+    // A picture that is optional is never counted, so a muted one used to be
+    // dropped without a word and the artwork made as if nothing was selected.
+    if (!rule.requiresArtwork && command.output !== "text" && muted.length && !withArtwork.length) {
+      problems.push(`${muted.length === 1 ? "The selected picture has" : `All ${muted.length} selected pictures have`} “Include in AI context” unticked, so the model would not see ${muted.length === 1 ? "it" : "them"}. Tick the box on the card, or deselect it to run without a picture.`);
+    }
   }
 
   for (const input of command.inputs) {
@@ -224,7 +230,7 @@ export function buildCommandRequest(
 
   return {
     operation: command.resolveOperation?.(values) ?? command.operation,
-    instruction: command.instruction(values, context),
+    instruction: command.instruction(values, { ...context, pictureCount: readiness.referenceAssetIds.length }),
     referenceAssetIds: readiness.referenceAssetIds,
     aspect,
     runs: commandRuns(command, values),

@@ -1,5 +1,5 @@
 import type { CreativeRequest, PreparedContext, ProjectContext } from "./types.ts";
-import { LV_BRAND_IDENTITY_GUARDRAIL, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL } from "../lv-brand-identity.ts";
+import { LV_BRAND_IDENTITY_GUARDRAIL, LV_BRAND_MARK, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL, asksForLogo } from "../lv-brand-identity.ts";
 
 const MAX_CONTEXT_CHARS = 36_000;
 /**
@@ -223,12 +223,17 @@ function buildImagePrompt(
   const sheet = SHEET_COMMANDS.has(String(request.command?.commandId ?? ""));
   const output = sheet ? SHEET_OUTPUT : SINGLE_OUTPUT;
   const cap = sheet ? MAX_SHEET_PROMPT_CHARS : MAX_IMAGE_PROMPT_CHARS;
+  // What the badge looks like travels only with a request for a logo; anywhere
+  // else a description of it is a description of something to draw.
+  const identity = asksForLogo(String(request.instruction ?? ""))
+    ? `${LV_BRAND_VISUAL_IDENTITY_GUARDRAIL} ${LV_BRAND_MARK}`
+    : LV_BRAND_VISUAL_IDENTITY_GUARDRAIL;
   // The instruction gets up to 1,200 characters (a sheet 1,900), less whatever
   // the fixed parts need, so the whole prompt stays inside the cap with four
   // images attached.
   const instructionRoom = Math.min(
     sheet ? MAX_SHEET_INSTRUCTION_CHARS : 1_200,
-    cap - imageList.length - LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length - output.length - 8,
+    cap - imageList.length - identity.length - output.length - 8,
   );
   const head = [cleanText(request.instruction, instructionRoom) as string, imageList].filter(Boolean);
 
@@ -256,7 +261,7 @@ function buildImagePrompt(
   if (direction.length) context.push(`Creative direction — ${direction.join("; ")}`);
 
   const opening = head.join("\n\n");
-  const fixed = opening.length + LV_BRAND_VISUAL_IDENTITY_GUARDRAIL.length + output.length + 6;
+  const fixed = opening.length + identity.length + output.length + 6;
   const middle = context.join("\n\n").slice(0, Math.max(0, cap - fixed - 2));
-  return [opening, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL, middle, output].filter(Boolean).join("\n\n");
+  return [opening, identity, middle, output].filter(Boolean).join("\n\n");
 }

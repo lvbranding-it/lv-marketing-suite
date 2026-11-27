@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCreativeContext } from "../../../supabase/functions/_shared/creative-canvas/context.ts";
 import type { CreativeRequest } from "../../../supabase/functions/_shared/creative-canvas/types.ts";
-import { LV_BRAND_IDENTITY_GUARDRAIL, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL } from "../../../supabase/functions/_shared/lv-brand-identity.ts";
+import { LV_BRAND_IDENTITY_GUARDRAIL, LV_BRAND_MARK, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL } from "../../../supabase/functions/_shared/lv-brand-identity.ts";
 
 function request(overrides: Partial<CreativeRequest> = {}): CreativeRequest {
   return {
@@ -89,6 +89,32 @@ describe("the prompt an image model receives", () => {
     expect(imagePrompt).toContain("Brand — LV Branding. Look: High-Contrast, Cinematic, Textured Luxury");
     expect(imagePrompt).toContain("not a fashion or luxury-goods label");
     expect(imagePrompt).not.toContain("brandName:");
+  });
+
+  /**
+   * The mood board for a client's hand cream that came back as LV business
+   * cards, mugs and wax seals: the only concrete thing the prompt described was
+   * the agency's badge.
+   */
+  it("describes the LV badge only when the instruction asks for a logo", () => {
+    const board = buildCreativeContext(request({
+      operation: "generate_image",
+      instruction: "One frame from a mood board establishing this direction: quiet luxury.\n\nDo not add text, watermarks, logos or captions unless the instruction asks for them.",
+      referenceAssetIds: ["asset-product"],
+      selectedNodes: [{ id: "n1", type: "image", title: "creative-canvas-edited.png", assetId: "asset-product", role: "selected" }],
+      brandContext: { brandName: "LV Branding", visualPrinciples: "High-Contrast, Cinematic, Textured Luxury" },
+    })).imagePrompt;
+    expect(board).toContain(LV_BRAND_VISUAL_IDENTITY_GUARDRAIL);
+    expect(board).not.toContain(LV_BRAND_MARK);
+    expect(board).not.toMatch(/circular badge|Strategy first/);
+
+    const sweater = buildCreativeContext(request({
+      operation: "edit_image",
+      instruction: "Change the sweater to red and apply the LV Branding logo",
+      referenceAssetIds: ["asset-person"],
+      brandContext: { brandName: "LV Branding" },
+    })).imagePrompt;
+    expect(sweater).toContain(`${LV_BRAND_VISUAL_IDENTITY_GUARDRAIL} ${LV_BRAND_MARK}`);
   });
 
   it("stays within the image model prompt budget", () => {
@@ -187,6 +213,19 @@ describe("the prompt an image model receives", () => {
     }));
     expect(imagePrompt.length).toBeLessThanOrEqual(2_400);
     expect(imagePrompt).toContain(LV_BRAND_VISUAL_IDENTITY_GUARDRAIL);
+    expect(imagePrompt.endsWith("in the output.")).toBe(true);
+  });
+
+  it("stays inside the cap when a long instruction asks for the logo", () => {
+    const { imagePrompt } = buildCreativeContext(request({
+      operation: "edit_image",
+      instruction: `Apply the LV Branding logo. ${"x".repeat(5_000)}`,
+      referenceAssetIds: ["a1", "a2", "a3", "a4"],
+      selectedNodes: ["a1", "a2", "a3", "a4"].map((assetId) => ({ id: assetId, type: "image", title: "y".repeat(200), assetId, role: "selected" as const })),
+      brandContext: { brandName: "LV Branding", visualPrinciples: "z".repeat(5_000) },
+    }));
+    expect(imagePrompt.length).toBeLessThanOrEqual(2_400);
+    expect(imagePrompt).toContain(LV_BRAND_MARK);
     expect(imagePrompt.endsWith("in the output.")).toBe(true);
   });
 

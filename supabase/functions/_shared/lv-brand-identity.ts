@@ -13,11 +13,23 @@ For visual work, the supplied official LV Branding logo and brand assets are the
 /**
  * Short version for image APIs, which receive a tightly capped prompt.
  *
- * Written as what LV Branding looks like rather than what it is not. An image
+ * Says what the letters mean without describing anything to draw. An image
  * model does not weigh "never draw X" the way a writing model does: naming the
  * fashion house, its monogram and its flower motifs in every prompt put exactly
  * those words in front of the model each time it drew anything for the agency.
- * So the agency is described in pictures, and the guard against borrowed
- * branding is stated generally, without naming any brand.
+ * Describing the agency's own badge in every prompt did the same in the other
+ * direction: a mood board for a client's hand cream came back as six frames of
+ * LV business cards, mugs and wax seals. So the badge is described only when a
+ * logo is asked for (LV_BRAND_MARK), and the guard against borrowed branding
+ * names no brand.
  */
-export const LV_BRAND_VISUAL_IDENTITY_GUARDRAIL = `Brand identity: in this workspace "LV" and "LV Branding" always mean LV Branding, an independent brand strategy and creative agency in Houston, Texas, not a fashion or luxury-goods label. Its mark is a red (#CB2039) circular badge with the letters LV in white, and its lockup reads "LV BRANDING / Strategy first. Always."; its colors are crimson red, white and charcoal. When a logo file is supplied, reproduce it exactly as given. Do not add designer logos, monogram patterns, luxury-label trade dress or any other brand's marks unless the instruction asks for them by name.`;
+export const LV_BRAND_VISUAL_IDENTITY_GUARDRAIL = `Brand identity: in this workspace "LV" and "LV Branding" always mean LV Branding, an independent brand strategy and creative agency in Houston, Texas, not a fashion or luxury-goods label. Brand names in this prompt are context, not something to show: do not add any logo, monogram, brand name or luxury-label trade dress to the picture, LV Branding's own included, unless the instruction asks for it. When a supplied picture carries a logo or label, reproduce it exactly as given.`;
+
+/** What LV Branding's mark looks like, for a picture that is asked for a logo. */
+export const LV_BRAND_MARK = `If the logo asked for is LV Branding's: its mark is a red (#CB2039) circular badge with the letters LV in white, its lockup reads "LV BRANDING / Strategy first. Always.", and its colors are crimson red, white and charcoal.`;
+
+/**
+ * Whether an instruction asks for a logo. Singular on purpose: the command rule
+ * "Do not add text, watermarks, logos or captions" is not a request for one.
+ */
+export const asksForLogo = (instruction: string) => /\b(logo|logotipo|lockup|brand mark)\b/i.test(instruction);

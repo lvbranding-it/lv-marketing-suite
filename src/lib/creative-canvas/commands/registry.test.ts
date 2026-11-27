@@ -107,6 +107,17 @@ describe("checkCommand", () => {
     expect(readiness.referenceAssetIds).toEqual(["asset-a"]);
   });
 
+  /** The second mood board for the hand cream: the one selected card was muted, and six frames came back with no product. */
+  it("refuses to make artwork from optional pictures that are all muted", () => {
+    const board = findCommand("moodboard")!;
+    const values = { ...defaultValues(board), theme: "Quiet luxury" };
+    const muted = checkCommand(board, values, [picture("bg", "Replace background 1", false)]);
+    expect(muted.ok).toBe(false);
+    expect(muted.problems.join(" ")).toContain("“Include in AI context” unticked");
+    expect(checkCommand(board, values, [picture("bg", "Replace background 1", false), picture("photo")])).toMatchObject({ ok: true, referenceAssetIds: ["asset-photo"] });
+    expect(checkCommand(board, values, []).ok).toBe(true);
+  });
+
   it("requires permission before anything depicting a person runs", () => {
     const readiness = checkCommand(outfit, defaultValues(outfit), [picture("a"), picture("b")]);
     expect(readiness.problems).toContain("Confirm you have permission to use this person's image.");
@@ -197,6 +208,23 @@ describe("buildCommandRequest", () => {
     const hair = findCommand("hairstyles")!;
     const values = { ...defaultValues(hair), direction: "Short crop", count: 4 };
     expect(buildCommandRequest(hair, values, [picture("a")], context, { permissionConfirmed: true }).runs).toBe(4);
+  });
+
+  /**
+   * A mood board run on a photo of a client's hand cream came back as six
+   * frames of LV business cards and mugs: the photo travelled with no word on
+   * what it was for, under "a different subject" and "Brand: LV Branding".
+   */
+  it("builds a mood board around the picture it was given", () => {
+    const board = findCommand("moodboard")!;
+    const values = { ...defaultValues(board), theme: "Quiet luxury, fresh and young" };
+    const withPhoto = buildCommandRequest(board, values, [picture("product", "creative-canvas-edited.png")], context).instruction;
+    expect(withPhoto).toContain("The attached picture shows what this mood board is for");
+    expect(withPhoto).toContain("reproduce it exactly as it appears, label included");
+    expect(withPhoto).not.toContain("different subject");
+    expect(withPhoto).not.toContain("Brand:");
+    const onItsOwn = buildCommandRequest(board, values, [], context).instruction;
+    expect(onItsOwn).not.toContain("attached");
   });
 });
 
