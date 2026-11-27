@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Clapperboard, Film, Gem, Loader2, Minus, Plus, RefreshCw, ShieldCheck, Smartphone, UserRound, Volume2 } from "lucide-react";
+import { AlertTriangle, Clapperboard, Film, Gem, Loader2, Minus, PenLine, Plus, RefreshCw, ShieldCheck, Smartphone, UserRound, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -54,6 +54,10 @@ function reshape(shots: ShotDraft[], mode: ShotMode, frames: number, durationSec
  * drafts are editable, and nothing goes to fal until Generate. Every choice
  * changes the price, so the total is on the button.
  *
+ * Nothing is written until someone chooses an approach and asks for it. The
+ * dialog used to draft as soon as it opened, for an approach it had guessed,
+ * and again at every change: a few cents each for shots nobody had asked for.
+ *
  * With no pictures, only character sheets, the clip starts from the
  * characters: a model that can builds the scene around them.
  *
@@ -80,7 +84,7 @@ export default function AnimateDialog({
   const direct = useDirectShots();
   const several = frames.length > 1;
   const fromCharacters = frames.length === 0;
-  const [approach, setApproach] = useState<VideoApproach>("ugc");
+  const [approach, setApproach] = useState<VideoApproach | null>(null);
   const [shape, setShape] = useState<VideoShape>("16:9");
   const [singleMode, setSingleMode] = useState<"single" | "multishot">("single");
   const [severalMode, setSeveralMode] = useState<"keyframes" | "frames">("keyframes");
@@ -93,7 +97,6 @@ export default function AnimateDialog({
   const [summary, setSummary] = useState("");
   const [edited, setEdited] = useState(false);
   const [writtenFor, setWrittenFor] = useState<string | null>(null);
-  const [autoTried, setAutoTried] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -116,10 +119,16 @@ export default function AnimateDialog({
   const sheetNames = sheets.map((character) => character.name).join(" and ");
   const locked = model?.characterLock ? sheets.map((character) => ({ assetId: character.assetId!, name: character.name })) : [];
   const lockingModels = (catalog.data?.models ?? []).filter((item) => item.characterLock).map((item) => item.label);
-  const autoKey = `${approach}|${mode}`;
+  // What a draft is written for; a draft for anything else offers a rewrite.
+  const writeKey = approach ? `${approach}|${mode}` : null;
 
-  const applyApproach = (id: VideoApproach) => {
-    const option = approachOption(id);
+  /**
+   * Chooses an approach and its starting model, length and shape. With none
+   * chosen yet, the settings start from the approach the selection most likely
+   * wants: several frames, or characters alone, are a storyboard.
+   */
+  const applyApproach = (id: VideoApproach | null) => {
+    const option = approachOption(id ?? (several || fromCharacters ? "storyboard" : "ugc"));
     setApproach(id);
     setModelId(option.model);
     setSingleMode(option.singleMode);
@@ -128,15 +137,15 @@ export default function AnimateDialog({
     return option;
   };
 
-  // A new selection starts from its natural approach: several frames, or characters alone, are a storyboard.
+  // A new selection starts with no approach chosen and nothing written.
   const framesKey = frames.map((frame) => frame.id).join(",");
   useEffect(() => {
     if (!open) return;
-    const option = applyApproach(several || fromCharacters ? "storyboard" : "ugc");
+    const option = applyApproach(null);
     const seconds = several ? option.frameSeconds : option.durationSeconds;
     setResolution("1080p"); setAudio(true); setLanguage(defaultLanguage);
     setShots(reshape([], several ? "frames" : option.singleMode, frames.length, seconds));
-    setSummary(""); setEdited(false); setWrittenFor(null); setAutoTried(null); setSeveralMode("keyframes");
+    setSummary(""); setEdited(false); setWrittenFor(null); setSeveralMode("keyframes");
     setWriteError(null); setError(null); setProgress(null); setWriting(false); setDisclosed(false);
     writeToken.current += 1;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -145,7 +154,7 @@ export default function AnimateDialog({
   // One clip per frame and one clip through them all mean different lengths.
   useEffect(() => {
     if (!open || !several) return;
-    setDurationSeconds(isKeyframes ? keyframeSeconds(frames.length) : approachOption(approach).frameSeconds);
+    setDurationSeconds(isKeyframes ? keyframeSeconds(frames.length) : approachOption(approach ?? "storyboard").frameSeconds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, isKeyframes, frames.length]);
 
@@ -159,9 +168,9 @@ export default function AnimateDialog({
   }, [durationSeconds, model, resolution]);
 
   const write = async () => {
-    if (!model || !projectId || !orgId || !canvasId) return;
+    if (!approach || !model || !projectId || !orgId || !canvasId) return;
     const token = ++writeToken.current;
-    const key = autoKey;
+    const key = writeKey;
     setWriting(true); setWriteError(null);
     try {
       const shrink = (assetId: string, url: string) => {
@@ -195,16 +204,6 @@ export default function AnimateDialog({
       if (token === writeToken.current) setWriting(false);
     }
   };
-  const latestWrite = useRef(write);
-  latestWrite.current = write;
-
-  // Written as soon as an approach is chosen, unless someone has edited the
-  // directions since; then a rewrite waits for the button.
-  useEffect(() => {
-    if (!open || !model || !catalog.data?.enabled || edited || autoTried === autoKey) return;
-    const timer = window.setTimeout(() => { setAutoTried(autoKey); void latestWrite.current(); }, 400);
-    return () => window.clearTimeout(timer);
-  }, [autoKey, autoTried, catalog.data?.enabled, edited, model, open]);
 
   const updateShot = (index: number, values: Partial<ShotDraft>) => {
     setShots((current) => current.map((shot, position) => (position === index ? { ...shot, ...values } : shot)));
@@ -244,7 +243,7 @@ export default function AnimateDialog({
   const needsDisclosure = approach === "ugc" && !disclosed;
 
   const submit = async () => {
-    if (!model || blocker || shotProblem || writing || needsDisclosure) return;
+    if (!approach || !model || blocker || shotProblem || writing || needsDisclosure) return;
     setSubmitting(true); setError(null);
     try {
       await onSubmit({
@@ -261,7 +260,9 @@ export default function AnimateDialog({
   };
 
   const busy = submitting || writing;
-  const rewriteLabel = writtenFor && writtenFor !== autoKey ? `Rewrite for ${approachOption(approach).label}` : writtenFor ? "Rewrite" : "Write the shots";
+  const rewriteLabel = !writtenFor ? "Write the shots" : approach && writtenFor !== writeKey ? `Rewrite for ${approachOption(approach).label}` : "Rewrite";
+  // The button leads while the shots on screen were not written for what is chosen now.
+  const writeWanted = Boolean(approach) && writtenFor !== writeKey;
   const settingLabel = "text-[11px] font-semibold uppercase tracking-[.12em] text-muted-foreground";
 
   return (
@@ -271,8 +272,8 @@ export default function AnimateDialog({
           <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? (isKeyframes ? `One clip through ${frames.length} pictures` : `Animate ${frames.length} frames`) : fromCharacters ? `Make a clip with ${sheetNames || "this character"}` : "Animate this picture"}</DialogTitle>
           <DialogDescription>
             {fromCharacters
-              ? `Pick an approach and the shot writer drafts the scene around ${sheets.length > 1 ? "the characters" : "the character"} from ${sheets.length > 1 ? "their sheets" : "the sheet"} and the cards connected to ${sheets.length > 1 ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`
-              : `Pick an approach and the shot writer drafts each shot from the ${several ? "frames" : "picture"} and the cards connected to ${several ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`}
+              ? `Pick an approach and press Write the shots: the shot writer drafts the scene around ${sheets.length > 1 ? "the characters" : "the character"} from ${sheets.length > 1 ? "their sheets" : "the sheet"} and the cards connected to ${sheets.length > 1 ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`
+              : `Pick an approach and press Write the shots: the shot writer drafts each shot from the ${several ? "frames" : "picture"} and the cards connected to ${several ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -326,7 +327,10 @@ export default function AnimateDialog({
                   </div>
                   {writing
                     ? <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" />Writing from the {several ? "frames" : fromCharacters ? (sheets.length > 1 ? "sheets" : "sheet") : "picture"}…</span>
-                    : <Button type="button" size="sm" variant={writtenFor && writtenFor !== autoKey ? "default" : "outline"} className="h-8 text-xs" disabled={!model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}><RefreshCw size={12} className="mr-1.5" />{rewriteLabel}</Button>}
+                    : <Button type="button" size="sm" variant={writeWanted ? "default" : "outline"} className="h-8 text-xs" title={approach ? undefined : "Choose an approach first"}
+                        disabled={!approach || !model || submitting || Boolean(catalog.data && !catalog.data.enabled)} onClick={() => void write()}>
+                        {writtenFor ? <RefreshCw size={12} className="mr-1.5" /> : <PenLine size={12} className="mr-1.5" />}{rewriteLabel}
+                      </Button>}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -338,6 +342,11 @@ export default function AnimateDialog({
                   {brandReady && <span className="rounded-full bg-muted px-2 py-0.5 text-foreground/80">Brand context</span>}
                   {notes.map((note, index) => <span key={`${note.title}-${index}`} className="max-w-48 truncate rounded-full bg-muted px-2 py-0.5 text-foreground/80">{note.title || note.type.replace(/_/g, " ")}</span>)}
                 </div>
+                {!approach && (
+                  <p className="rounded-md border border-dashed px-3 py-2 text-xs leading-5 text-muted-foreground">
+                    Choose UGC product, Storyboard or Commercial ad above, then press <span className="font-medium text-foreground">Write the shots</span>. The writer drafts every shot for that approach, for about 1 to 3¢. Or write the shots yourself.
+                  </p>
+                )}
                 {approach === "storyboard" && !sheets.length && (
                   <p className="text-[11px] leading-4 text-muted-foreground">To keep a character identical in every shot, connect their Character sheet to the frames, or select it with them.</p>
                 )}
@@ -503,7 +512,7 @@ export default function AnimateDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button type="button" disabled={!model || Boolean(blocker) || Boolean(shotProblem) || busy || needsDisclosure} onClick={() => void submit()}>
+          <Button type="button" title={approach ? undefined : "Choose an approach first"} disabled={!approach || !model || Boolean(blocker) || Boolean(shotProblem) || busy || needsDisclosure} onClick={() => void submit()}>
             {submitting ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Clapperboard size={14} className="mr-2" />}
             {submitting ? (progress && progress.total > 1 ? `Starting clip ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : "Starting…") : `Generate ${clips > 1 ? `${clips} clips` : "clip"} · ${formatUsd(estimate)}`}
           </Button>
