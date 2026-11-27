@@ -15,6 +15,7 @@
 // Deployed with --no-verify-jwt so anon browsers can call it.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { chargeLine, photoCharges } from "../_shared/photo-pricing.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,7 +57,9 @@ Deno.serve(async (req) => {
     // ── 1. Resolve session from share_token ──────────────────────────────────
     const { data: session, error: sessionErr } = await supabaseAdmin
       .from("photo_sessions")
-      .select("id, name, client_name, client_email, cc_emails, photo_limit, extra_photo_price, finalized_at, created_by, org_id")
+      // Every column, so one added later (charge_every_photo) cannot stop a
+      // client confirming while its migration is still to be applied.
+      .select("*")
       .eq("share_token", share_token)
       .single();
 
@@ -107,12 +110,13 @@ Deno.serve(async (req) => {
       .eq("status", "selected");
 
     const selectedCount = selectedPhotos?.length ?? 0;
-    const photoLimit = session.photo_limit ?? 0;
-    const extraPrice = Number(session.extra_photo_price ?? 0);
-    const extraCount = photoLimit > 0 ? Math.max(0, selectedCount - photoLimit) : 0;
-    const extraTotal = extraCount * extraPrice;
+    // Past the package, or every photo when the session bills each one.
+    const charges = photoCharges(session, selectedCount);
+    const extraPrice = charges.price;
+    const extraCount = charges.billed;
+    const extraTotal = charges.total;
 
-    console.log(`[finalize-session] selected=${selectedCount} limit=${photoLimit} extras=${extraCount} total=${extraTotal}`);
+    console.log(`[finalize-session] selected=${selectedCount} included=${charges.included} every_photo=${charges.everyPhoto} billed=${extraCount} total=${extraTotal}`);
 
     // ── 4. Create Wave invoice (only if extras exist and Wave is configured) ──
     let waveInvoiceId: string | null = null;
@@ -197,11 +201,11 @@ Deno.serve(async (req) => {
             customerId,
             status: "SAVED",
             dueDate: dueDate.toISOString().split("T")[0],
-            memo: `Extra photos from session: ${session.name}`,
+            memo: `${charges.everyPhoto ? "Photos" : "Extra photos"} from session: ${session.name}`,
             items: [
               {
                 productId,
-                description: `Extra photo selection — ${extraCount} photo${extraCount !== 1 ? "s" : ""} beyond package limit`,
+                description: chargeLine(charges),
                 quantity: extraCount,
                 unitPrice: extraPrice,
               },
@@ -243,7 +247,9 @@ Deno.serve(async (req) => {
 
         if (photographerEmail) {
           const extrasNote = extraCount > 0 && extraTotal > 0
-            ? `<p>⚠️ They selected <strong>${extraCount} extra photo${extraCount !== 1 ? "s" : ""}</strong> beyond their package limit, totalling <strong>$${extraTotal.toFixed(2)}</strong>.${waveInvoiceUrl ? ` <a href="${waveInvoiceUrl}">View Wave invoice →</a>` : " The top-up invoice can be created manually from the dashboard."}</p>`
+            ? `<p>⚠️ ${charges.everyPhoto
+                ? `Every photo is billed in this session: they selected <strong>${extraCount} photo${extraCount !== 1 ? "s" : ""}</strong> at $${extraPrice.toFixed(2)} each`
+                : `They selected <strong>${extraCount} extra photo${extraCount !== 1 ? "s" : ""}</strong> beyond their package limit`}, totalling <strong>$${extraTotal.toFixed(2)}</strong>.${waveInvoiceUrl ? ` <a href="${waveInvoiceUrl}">View Wave invoice →</a>` : " The top-up invoice can be created manually from the dashboard."}</p>`
             : "";
 
           await fetch("https://api.sendgrid.com/v3/mail/send", {

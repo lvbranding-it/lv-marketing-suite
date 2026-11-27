@@ -28,8 +28,11 @@ type InvoiceType = PhotoSession["invoice_type"];
 
 /**
  * Starts a new session from this one's photos, for the same client, so they
- * can pick more after this round was delivered or archived. The settings start
- * as this session's and can be changed for the new round.
+ * can pick more after this round was delivered or archived.
+ *
+ * The package was usually used up in the first session, so a duplicate starts
+ * by billing every photo the client picks at a price per photo. A package of
+ * included photos is optional. The other settings start as this session's.
  */
 export default function DuplicateSessionDialog({ session, photos, open, onClose }: DuplicateSessionDialogProps) {
   const { toast } = useToast();
@@ -41,7 +44,8 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
 
   const [name, setName] = useState("");
   const [pick, setPick] = useState<PhotoPick>("unpicked");
-  const [photoLimit, setPhotoLimit] = useState("0");
+  const [withPackage, setWithPackage] = useState(false);
+  const [included, setIncluded] = useState("1");
   const [extraPrice, setExtraPrice] = useState("0");
   const [invoiceType, setInvoiceType] = useState<InvoiceType>("none");
   const [sessionFee, setSessionFee] = useState("0");
@@ -51,7 +55,8 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
     if (!open) return;
     setName(nextSelectionName(session.name));
     setPick(unpicked > 0 ? "unpicked" : "all");
-    setPhotoLimit(String(session.photo_limit ?? 0));
+    setWithPackage(false);
+    setIncluded(String(session.photo_limit > 0 ? session.photo_limit : 1));
     setExtraPrice(String(Number(session.extra_photo_price ?? 0)));
     setInvoiceType(session.invoice_type ?? "none");
     setSessionFee(String(Number(session.session_fee ?? 0)));
@@ -61,18 +66,21 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
   }, [open, session.id]);
 
   const count = pick === "all" ? photos.length : unpicked;
-  const limit = Math.max(0, Math.floor(Number(photoLimit) || 0));
+  const limit = Math.max(0, Math.floor(Number(included) || 0));
   const price = Math.max(0, Number(extraPrice) || 0);
+  // Without a package the price is the whole point; with one, it needs at least one photo in it.
+  const pricingProblem = !withPackage && price <= 0 ? "Set the price per photo." : withPackage && limit < 1 ? "A package includes at least 1 photo." : null;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!name.trim() || !count) return;
+    if (!name.trim() || !count || pricingProblem) return;
     try {
       const result = await duplicate.mutateAsync({
         source: session,
         name,
         photos: pick,
-        photo_limit: limit,
+        charge_every_photo: !withPackage,
+        photo_limit: withPackage ? limit : 0,
         extra_photo_price: price,
         allow_zip_download: allowZip,
         invoice_type: invoiceType,
@@ -126,21 +134,29 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
 
           <Separator />
 
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Photo Selection</p>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="duplicate-limit">Photo Limit</Label>
-              <Input id="duplicate-limit" type="number" min={0} value={photoLimit} onChange={(event) => setPhotoLimit(event.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="duplicate-price">Extra Photo Price ($)</Label>
-              <Input id="duplicate-price" type="number" min={0} step="0.01" value={extraPrice} onChange={(event) => setExtraPrice(event.target.value)} />
-            </div>
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Pricing</p>
+          <div className="space-y-1.5">
+            <Label htmlFor="duplicate-price">Price per Photo ($) <span className="text-destructive">*</span></Label>
+            <Input id="duplicate-price" type="number" min={0} step="0.01" value={extraPrice} onChange={(event) => setExtraPrice(event.target.value)} />
           </div>
-          <p className="text-xs text-muted-foreground">
-            {limit > 0
-              ? `${limit} photo${limit === 1 ? "" : "s"} included; each one past that is $${price.toFixed(2)}.`
-              : "0 means unlimited, with no extras charged."}
+
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input id="duplicate-package" type="checkbox" className="h-4 w-4 rounded" checked={withPackage} onChange={(event) => setWithPackage(event.target.checked)} />
+              <Label htmlFor="duplicate-package" className="cursor-pointer">Include a package of photos (optional)</Label>
+            </div>
+            {withPackage && (
+              <div className="space-y-1.5 pl-6">
+                <Label htmlFor="duplicate-included">Photos Included</Label>
+                <Input id="duplicate-included" type="number" min={1} className="w-28" value={included} onChange={(event) => setIncluded(event.target.value)} />
+              </div>
+            )}
+          </div>
+          <p className={`text-xs ${pricingProblem ? "text-destructive" : "text-muted-foreground"}`}>
+            {pricingProblem
+              ?? (withPackage
+                ? `${limit} photo${limit === 1 ? "" : "s"} included; each one past that is $${price.toFixed(2)}.`
+                : `Every photo the client picks is $${price.toFixed(2)}, invoiced when they confirm.`)}
           </p>
 
           <Separator />
@@ -178,7 +194,7 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" disabled={duplicate.isPending} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={duplicate.isPending || !name.trim() || !count}>
+            <Button type="submit" disabled={duplicate.isPending || !name.trim() || !count || Boolean(pricingProblem)}>
               {duplicate.isPending ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : null}
               Create Session with {count} Photo{count === 1 ? "" : "s"}
             </Button>

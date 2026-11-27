@@ -3,6 +3,7 @@
 // Used when finalize-session ran before Wave was configured, or when it failed.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { chargeLine, photoCharges } from "../_shared/photo-pricing.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,7 +53,9 @@ Deno.serve(async (req) => {
     // ── Load session ─────────────────────────────────────────────────────────
     const { data: session, error: sessErr } = await supabaseAdmin
       .from("photo_sessions")
-      .select("id, name, client_name, client_email, photo_limit, extra_photo_price, finalized_at, wave_invoice_id, wave_invoice_url")
+      // Every column, so one added later (charge_every_photo) cannot break this
+      // while its migration is still to be applied.
+      .select("*")
       .eq("id", session_id)
       .single();
 
@@ -79,15 +82,16 @@ Deno.serve(async (req) => {
       .in("status", ["selected", "editing", "ready", "ready_for_download"]);
 
     const chosenCount = chosenPhotos?.length ?? 0;
-    const photoLimit = session.photo_limit ?? 0;
-    const extraPrice = Number(session.extra_photo_price ?? 0);
-    const extraCount = photoLimit > 0 ? Math.max(0, chosenCount - photoLimit) : 0;
-    const extraTotal = extraCount * extraPrice;
+    // Past the package, or every photo when the session bills each one.
+    const charges = photoCharges(session, chosenCount);
+    const extraPrice = charges.price;
+    const extraCount = charges.billed;
+    const extraTotal = charges.total;
 
-    console.log(`[create-topup-invoice] chosen=${chosenCount} limit=${photoLimit} extras=${extraCount} total=${extraTotal}`);
+    console.log(`[create-topup-invoice] chosen=${chosenCount} included=${charges.included} every_photo=${charges.everyPhoto} billed=${extraCount} total=${extraTotal}`);
 
     if (extraCount === 0 || extraTotal === 0) {
-      return json({ error: "No extra photos to invoice (client stayed within the included limit)." }, 400);
+      return json({ error: charges.everyPhoto ? "No photos to invoice: the client did not pick any." : "No extra photos to invoice (client stayed within the included limit)." }, 400);
     }
 
     // ── Wave config ───────────────────────────────────────────────────────────
@@ -170,11 +174,11 @@ Deno.serve(async (req) => {
         customerId,
         status: "SAVED",
         dueDate: dueDate.toISOString().split("T")[0],
-        memo: `Extra photos from session: ${session.name}`,
+        memo: `${charges.everyPhoto ? "Photos" : "Extra photos"} from session: ${session.name}`,
         items: [
           {
             productId,
-            description: `Extra photo selection — ${extraCount} photo${extraCount !== 1 ? "s" : ""} beyond package limit`,
+            description: chargeLine(charges),
             quantity: extraCount,
             unitPrice: extraPrice,
           },

@@ -83,7 +83,7 @@ export type ClientSession = Pick<
   PhotoSession,
   | "id" | "name" | "client_name" | "photo_limit" | "extra_photo_price" | "allow_zip_download"
   | "multi_round_enabled" | "max_rounds" | "current_round" | "finalized_at" | "wave_invoice_url"
-  | "deliverables_ready_at"
+  | "deliverables_ready_at" | "charge_every_photo"
 >;
 
 /** A photo as the client sees it: no storage path, links come from get-photo-urls. */
@@ -393,6 +393,8 @@ type DuplicateSessionInput = {
   name: string;
   /** The photos not picked in the original, or all of them. */
   photos: PhotoPick;
+  /** No package: every photo the client picks is billed at extra_photo_price. */
+  charge_every_photo: boolean;
   photo_limit: number;
   extra_photo_price: number;
   allow_zip_download: boolean;
@@ -435,8 +437,11 @@ export function useDuplicateSession() {
           client_name: source.client_name,
           client_email: source.client_email,
           cc_emails: source.cc_emails ?? [],
-          photo_limit: values.photo_limit,
+          photo_limit: values.charge_every_photo ? 0 : values.photo_limit,
           extra_photo_price: values.extra_photo_price,
+          // Sent only when on, so a package duplicate still saves where the
+          // column's migration has not been applied yet.
+          ...(values.charge_every_photo ? { charge_every_photo: true } : {}),
           allow_zip_download: values.allow_zip_download,
           invoice_type: values.invoice_type,
           session_fee: values.invoice_type === "session" ? values.session_fee : 0,

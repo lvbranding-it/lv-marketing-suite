@@ -35,6 +35,7 @@ const schema = z.object({
   name:               z.string().min(1, "Session name is required"),
   photo_limit:        z.coerce.number().min(0).default(0),
   extra_photo_price:  z.coerce.number().min(0).default(0),
+  charge_every_photo: z.boolean().default(false),
   allow_zip_download: z.boolean().default(false),
   invoice_type:       z.enum(["none", "session", "manual"]).default("none"),
   session_fee:        z.coerce.number().min(0).default(0),
@@ -70,6 +71,9 @@ export default function EditSessionDialog({ session, open, onClose }: EditSessio
 
   const invoiceType = watch("invoice_type");
   const multiRoundEnabled = watch("multi_round_enabled");
+  const chargeEveryPhoto = watch("charge_every_photo");
+  // Before its migration the column is not on the row, and saving it would fail.
+  const canChargeEveryPhoto = "charge_every_photo" in session;
 
   useEffect(() => {
     if (open) {
@@ -77,6 +81,7 @@ export default function EditSessionDialog({ session, open, onClose }: EditSessio
         name:               session.name,
         photo_limit:        session.photo_limit,
         extra_photo_price:  Number(session.extra_photo_price),
+        charge_every_photo: session.charge_every_photo ?? false,
         allow_zip_download: session.allow_zip_download,
         invoice_type:       session.invoice_type ?? "none",
         session_fee:        Number(session.session_fee ?? 0),
@@ -152,8 +157,9 @@ export default function EditSessionDialog({ session, open, onClose }: EditSessio
         branch_id: session.branch_id,
         client,
         cc_emails: ccEmails.filter(Boolean),
-        photo_limit: values.photo_limit,
+        photo_limit: canChargeEveryPhoto && values.charge_every_photo ? 0 : values.photo_limit,
         extra_photo_price: values.extra_photo_price,
+        ...(canChargeEveryPhoto ? { charge_every_photo: values.charge_every_photo } : {}),
         allow_zip_download: values.allow_zip_download,
         invoice_type: values.invoice_type,
         session_fee: values.invoice_type === "session" ? values.session_fee : 0,
@@ -226,16 +232,31 @@ export default function EditSessionDialog({ session, open, onClose }: EditSessio
             </Button>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-photo-limit">Photo Limit</Label>
-              <Input id="edit-photo-limit" type="number" min={0} {...register("photo_limit")} />
+          {canChargeEveryPhoto && (
+            <div className="flex items-center gap-2">
+              <input id="edit-every-photo" type="checkbox" className="h-4 w-4 rounded" {...register("charge_every_photo")} />
+              <Label htmlFor="edit-every-photo" className="cursor-pointer">Charge for every photo (no package)</Label>
             </div>
+          )}
+
+          {chargeEveryPhoto && canChargeEveryPhoto ? (
             <div className="space-y-1.5">
-              <Label htmlFor="edit-extra-price">Extra Photo Price ($)</Label>
+              <Label htmlFor="edit-extra-price">Price per Photo ($)</Label>
               <Input id="edit-extra-price" type="number" min={0} step="0.01" {...register("extra_photo_price")} />
+              <p className="text-xs text-muted-foreground">Every photo the client picks is billed at this price when they confirm.</p>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-photo-limit">Photo Limit</Label>
+                <Input id="edit-photo-limit" type="number" min={0} {...register("photo_limit")} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-extra-price">Extra Photo Price ($)</Label>
+                <Input id="edit-extra-price" type="number" min={0} step="0.01" {...register("extra_photo_price")} />
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <input id="edit-zip" type="checkbox" className="h-4 w-4 rounded" {...register("allow_zip_download")} />

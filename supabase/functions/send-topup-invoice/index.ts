@@ -56,7 +56,9 @@ Deno.serve(async (req) => {
     // ── Load session ─────────────────────────────────────────────────────────
     const { data: session, error: sessErr } = await supabaseAdmin
       .from("photo_sessions")
-      .select("id, name, client_name, client_email, wave_invoice_id, wave_invoice_url")
+      // Every column, so one added later (charge_every_photo) cannot break this
+      // while its migration is still to be applied.
+      .select("*")
       .eq("id", session_id)
       .single();
 
@@ -98,8 +100,9 @@ Deno.serve(async (req) => {
       input: {
         invoiceId: session.wave_invoice_id,
         to: [session.client_email],
-        subject: `Your extra photos invoice — ${session.name}`,
-        message: `Please find your invoice for the additional photos selected during your photography session: ${session.name}.`,
+        // A session that bills every photo has no package for them to be "extra" to.
+        subject: `Your ${session.charge_every_photo ? "photos" : "extra photos"} invoice — ${session.name}`,
+        message: `Please find your invoice for the ${session.charge_every_photo ? "" : "additional "}photos selected during your photography session: ${session.name}.`,
         attachPDF: true,
       },
     });

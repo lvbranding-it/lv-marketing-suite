@@ -773,6 +773,7 @@ export type Database = {
           topup_invoice_paid_at: string | null;
           deliverables_ready_at: string | null;
           deliverables_notified_at: string | null;
+          charge_every_photo: boolean;
           multi_round_enabled: boolean;
           max_rounds: number;
           current_round: number;
@@ -807,6 +808,7 @@ export type Database = {
           topup_invoice_paid_at?: string | null;
           deliverables_ready_at?: string | null;
           deliverables_notified_at?: string | null;
+          charge_every_photo?: boolean;
           multi_round_enabled?: boolean;
           max_rounds?: number;
           current_round?: number;
@@ -841,6 +843,7 @@ export type Database = {
           topup_invoice_paid_at?: string | null;
           deliverables_ready_at?: string | null;
           deliverables_notified_at?: string | null;
+          charge_every_photo?: boolean;
           multi_round_enabled?: boolean;
           max_rounds?: number;
           current_round?: number;

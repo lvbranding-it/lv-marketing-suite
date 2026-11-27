@@ -182,11 +182,17 @@ export default function PhotoSessionDetail() {
           {(session.cc_emails ?? []).length > 0 && (
             <span className="text-xs">CC: {session.cc_emails.join(", ")}</span>
           )}
-          {session.photo_limit > 0 && (
-            <span><strong className="text-foreground">Limit:</strong> {session.photo_limit} photos</span>
-          )}
-          {Number(session.extra_photo_price) > 0 && (
-            <span><strong className="text-foreground">Extra:</strong> ${Number(session.extra_photo_price).toFixed(2)}/photo</span>
+          {session.charge_every_photo ? (
+            <span><strong className="text-foreground">Every photo:</strong> ${Number(session.extra_photo_price).toFixed(2)} each, no package</span>
+          ) : (
+            <>
+              {session.photo_limit > 0 && (
+                <span><strong className="text-foreground">Limit:</strong> {session.photo_limit} photos</span>
+              )}
+              {Number(session.extra_photo_price) > 0 && (
+                <span><strong className="text-foreground">Extra:</strong> ${Number(session.extra_photo_price).toFixed(2)}/photo</span>
+              )}
+            </>
           )}
           {session.multi_round_enabled && (
             <span><strong className="text-foreground">Selection round:</strong> {session.current_round} of {session.max_rounds}</span>

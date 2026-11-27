@@ -27,6 +27,7 @@ import {
 } from "@/hooks/usePhotoSessions";
 import { toast } from "@/hooks/use-toast";
 import { withRetries } from "@/lib/photo-sessions/retry";
+import { photoCharges } from "../../supabase/functions/_shared/photo-pricing.ts";
 
 /** Image links last an hour; they are renewed before that, so a long visit keeps its pictures. */
 const LINK_REFRESH_MS = 45 * 60 * 1000;
@@ -315,10 +316,14 @@ export default function ClientPhotoSelection() {
   const protectImages = !session?.deliverables_ready_at;
 
   const selectedCount = roundPhotos.filter((p) => p.status === "selected").length;
-  const photoLimit = isFinalRound ? session?.photo_limit ?? 0 : 0;
+  // What the picks cost: those past the package, or every one when the session
+  // bills each photo. Only the final round is billed. The same rule makes the invoice.
+  const charges = photoCharges(isFinalRound && session ? session : {}, selectedCount);
+  const photoLimit = charges.included;
   const extraPrice = Number(session?.extra_photo_price ?? 0);
-  const overLimit = photoLimit > 0 ? Math.max(0, selectedCount - photoLimit) : 0;
-  const extraTotal = overLimit * extraPrice;
+  const payPerPhoto = charges.everyPhoto && extraPrice > 0;
+  const overLimit = charges.billed;
+  const extraTotal = charges.total;
 
   // Read-only while finalized, or while waiting on the client to start the next round
   const readOnly = submitDone || roundBanner !== null;
@@ -462,7 +467,7 @@ export default function ClientPhotoSelection() {
             </p>
             {overLimit > 0 && extraPrice > 0 && (
               <p className="text-xs text-amber-600 font-medium">
-                +{overLimit} extra · ${extraTotal.toFixed(2)}
+                {payPerPhoto ? `$${extraTotal.toFixed(2)} total` : `+${overLimit} extra · $${extraTotal.toFixed(2)}`}
               </p>
             )}
             {photoLimit > 0 && selectedCount < photoLimit && (
@@ -636,13 +641,20 @@ export default function ClientPhotoSelection() {
           {!submitDone && overLimit > 0 && extraPrice > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm space-y-1">
               <p className="font-semibold text-amber-800">
-                Additional photos selected
+                {payPerPhoto ? "Your selection so far" : "Additional photos selected"}
               </p>
-              <p className="text-amber-700 text-xs">
-                You have selected <strong>{overLimit} photo{overLimit !== 1 ? "s" : ""}</strong> beyond your included package.
-                At <strong>${extraPrice.toFixed(2)}</strong> per additional photo, the extra balance is{" "}
-                <strong>${extraTotal.toFixed(2)}</strong>. This amount will be reflected in your invoice upon confirmation.
-              </p>
+              {payPerPhoto ? (
+                <p className="text-amber-700 text-xs">
+                  Each photo is <strong>${extraPrice.toFixed(2)}</strong>. Your <strong>{overLimit} photo{overLimit !== 1 ? "s" : ""}</strong> come
+                  to <strong>${extraTotal.toFixed(2)}</strong>, which will be invoiced when you confirm.
+                </p>
+              ) : (
+                <p className="text-amber-700 text-xs">
+                  You have selected <strong>{overLimit} photo{overLimit !== 1 ? "s" : ""}</strong> beyond your included package.
+                  At <strong>${extraPrice.toFixed(2)}</strong> per additional photo, the extra balance is{" "}
+                  <strong>${extraTotal.toFixed(2)}</strong>. This amount will be reflected in your invoice upon confirmation.
+                </p>
+              )}
             </div>
           )}
 
@@ -653,6 +665,14 @@ export default function ClientPhotoSelection() {
               <li className="flex items-start gap-1.5"><Expand size={12} className="mt-0.5 shrink-0" aria-hidden /><span><strong className="text-foreground">Tap a photo</strong> to open it full-size</span></li>
               <li className="flex items-start gap-1.5"><CircleCheck size={12} className="mt-0.5 shrink-0" aria-hidden /><span><strong className="text-foreground">Tap "Select"</strong> inside the photo to add it to your selection</span></li>
               <li className="flex items-start gap-1.5"><MessageCircle size={12} className="mt-0.5 shrink-0" aria-hidden /><span><strong className="text-foreground">Tap the chat icon</strong> to leave a comment on any photo</span></li>
+              {payPerPhoto && (
+                <li className="flex items-start gap-1.5">
+                  <Target size={12} className="mt-0.5 shrink-0" aria-hidden />
+                  <span>
+                  Each photo you select is <strong className="text-foreground">${extraPrice.toFixed(2)}</strong> and will be invoiced when you confirm.
+                  </span>
+                </li>
+              )}
               {photoLimit > 0 && (
                 <li className="flex items-start gap-1.5">
                   <Target size={12} className="mt-0.5 shrink-0" aria-hidden />
@@ -665,6 +685,27 @@ export default function ClientPhotoSelection() {
               )}
             </ul>
           </div>
+
+          {/* ── Price strip, when every photo is billed ── */}
+          {payPerPhoto && (
+            <div className="grid grid-cols-3 divide-x divide-border border border-border rounded-xl overflow-hidden text-center text-sm">
+              <div className="px-4 py-3 space-y-0.5">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Per photo</p>
+                <p className="font-bold text-foreground text-base">${extraPrice.toFixed(2)}</p>
+                <p className="text-xs text-muted-foreground">each one you select</p>
+              </div>
+              <div className="px-4 py-3 space-y-0.5">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Selected</p>
+                <p className="font-bold text-foreground text-base">{selectedCount}</p>
+                <p className="text-xs text-muted-foreground">photo{selectedCount !== 1 ? "s" : ""}</p>
+              </div>
+              <div className="px-4 py-3 space-y-0.5">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Total</p>
+                <p className={`font-bold text-base ${overLimit > 0 ? "text-amber-600" : "text-muted-foreground"}`}>${extraTotal.toFixed(2)}</p>
+                <p className="text-xs text-muted-foreground">invoiced on confirming</p>
+              </div>
+            </div>
+          )}
 
           {/* ── Package info strip ── */}
           {photoLimit > 0 && (
@@ -810,11 +851,11 @@ export default function ClientPhotoSelection() {
             {overLimit > 0 && extraPrice > 0 && (
               <>
                 <div className="border-t pt-2 flex justify-between text-amber-700">
-                  <span>Additional photos ({overLimit} × ${extraPrice.toFixed(2)})</span>
+                  <span>{payPerPhoto ? "Photos" : "Additional photos"} ({overLimit} × ${extraPrice.toFixed(2)})</span>
                   <span className="font-semibold">${extraTotal.toFixed(2)}</span>
                 </div>
                 <p className="text-xs text-amber-600 pt-1">
-                  An invoice for the additional photos will be sent to your registered email address upon confirmation.
+                  An invoice for the {payPerPhoto ? "" : "additional "}photos will be sent to your registered email address upon confirmation.
                 </p>
               </>
             )}

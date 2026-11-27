@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useCreateTopupInvoice, useSendTopupInvoice, useMarkTopupPaid } from "@/hooks/usePhotoSessions";
 import type { PhotoSession, SessionPhoto } from "@/integrations/supabase/types";
+import { photoCharges } from "../../../supabase/functions/_shared/photo-pricing.ts";
 
 interface TopupInvoicePanelProps {
   session: PhotoSession;
@@ -18,15 +19,18 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
   const sendTopup = useSendTopupInvoice();
   const markPaid = useMarkTopupPaid();
 
-  // Only show when extras are priced and a limit is set
-  if (session.photo_limit === 0 || Number(session.extra_photo_price) === 0) return null;
-
   // Count photos the client chose (any status beyond not_selected)
   const chosenCount = photos.filter((p) =>
     ["selected", "editing", "ready", "ready_for_download"].includes(p.status)
   ).length;
-  const extraCount = Math.max(0, chosenCount - session.photo_limit);
-  const extraTotal = extraCount * Number(session.extra_photo_price);
+  // Past the package, or every photo when the session bills each one
+  const charges = photoCharges(session, chosenCount);
+  const extraCount = charges.billed;
+  const extraTotal = charges.total;
+
+  // Only show when photos are priced and something can be billed: a package
+  // with a limit, or every photo
+  if (!charges.price || (!charges.everyPhoto && !charges.included)) return null;
 
   const isPaid = !!session.topup_invoice_paid_at;
   const isSent = !!session.topup_invoice_sent_at;
@@ -61,7 +65,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
       <div className="flex items-center justify-between px-4 py-3 bg-muted/40 border-b border-border">
         <div className="flex items-center gap-2">
           <ImagePlus size={15} className="text-muted-foreground" />
-          <span className="text-sm font-semibold">Extra Photos Invoice</span>
+          <span className="text-sm font-semibold">{charges.everyPhoto ? "Photos Invoice" : "Extra Photos Invoice"}</span>
         </div>
         <div className="flex items-center gap-2">
           {!isFinalized ? (
@@ -89,7 +93,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
         <div className="space-y-1.5 text-sm">
           <div className="flex justify-between">
             <span className="text-muted-foreground">Included in session</span>
-            <span>{session.photo_limit} photos</span>
+            <span>{charges.everyPhoto ? "None, every photo is billed" : `${charges.included} photos`}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-muted-foreground">Client selected</span>
@@ -97,7 +101,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
           </div>
           <div className="flex justify-between border-t border-border pt-1.5 mt-1">
             <span className="text-muted-foreground">
-              Extra photos{extraCount > 0 ? ` (×${extraCount} @ $${Number(session.extra_photo_price).toFixed(2)})` : ""}
+              {charges.everyPhoto ? "Photos" : "Extra photos"}{extraCount > 0 ? ` (×${extraCount} @ $${charges.price.toFixed(2)})` : ""}
             </span>
             <span className={`font-semibold ${extraCount > 0 ? "text-amber-700" : "text-muted-foreground"}`}>
               {extraCount > 0 ? `$${extraTotal.toFixed(2)}` : "—"}
@@ -115,7 +119,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
         {/* State: finalized, no extras */}
         {isFinalized && extraCount === 0 && (
           <p className="text-xs text-green-700">
-            ✓ Client selected within the included limit — no extra charge.
+            {charges.everyPhoto ? "The client confirmed without picking any photos — nothing to invoice." : "✓ Client selected within the included limit — no extra charge."}
           </p>
         )}
 
