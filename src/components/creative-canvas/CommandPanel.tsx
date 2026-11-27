@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CircleDollarSign, Loader2, ShieldCheck, Slash } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CircleDollarSign, ListChecks, Loader2, ShieldCheck, Slash } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -7,10 +7,14 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { checkCommand, consentRequirement, defaultValues, estimateCommandCost, type CommandSelectionItem } from "@/lib/creative-canvas/commands/registry";
+import { checkCommand, commandPictures, consentRequirement, defaultValues, estimateCommandCost, roleKey, MAX_COMMAND_REFERENCES, type CommandSelectionItem } from "@/lib/creative-canvas/commands/registry";
 import { commandRuns } from "@/lib/creative-canvas/commands/catalog";
-import { ASPECTS, type CommandDefinition, type CommandInput, type CommandValues } from "@/lib/creative-canvas/commands/types";
+import { ASPECTS, type CommandDefinition, type CommandFramePlan, type CommandInput, type CommandValues } from "@/lib/creative-canvas/commands/types";
+import { formatUsd } from "@/lib/creative-canvas/video";
 import type { CreativeProvider } from "@/lib/creative-canvas/types";
+import { MAX_BRIEF_CHARS, PICTURE_ROLES, type PictureRole } from "../../../supabase/functions/_shared/creative-canvas/frame-plan.ts";
+
+export type CommandPictures = Array<{ item: CommandSelectionItem; role: PictureRole }>;
 
 const PROVIDER_LABELS: Record<string, string> = { auto: "Auto", openai: "OpenAI", anthropic: "Claude", google: "Google" };
 
@@ -34,9 +38,13 @@ function pairShortInputs(inputs: CommandInput[]): CommandInput[][] {
  * A command never runs on being chosen. This panel says what it has, what it is
  * missing, what it will cost and — for anything depicting a person — asks for
  * confirmation that the image may be used, before the button will do anything.
+ *
+ * A command that fans out can be planned first: each run gets its own brief
+ * and only the pictures it needs, all editable, for the price of one short
+ * text request.
  */
 export default function CommandPanel({
-  command, open, onOpenChange, selection, running, progress, onRun,
+  command, open, onOpenChange, selection, running, progress, onRun, onPlan,
 }: {
   command: CommandDefinition | null;
   open: boolean;
@@ -44,23 +52,32 @@ export default function CommandPanel({
   selection: CommandSelectionItem[];
   running: boolean;
   progress: { done: number; total: number } | null;
-  onRun: (values: CommandValues, provider: CreativeProvider, permissionConfirmed: boolean) => void;
+  onRun: (values: CommandValues, provider: CreativeProvider, permissionConfirmed: boolean, plan: CommandFramePlan | null) => void;
+  /** Briefs each run from the direction and the pictures; offered when the command has a `framePlan`. */
+  onPlan?: (values: CommandValues, pictures: CommandPictures) => Promise<{ plan: CommandFramePlan; costUsd?: number }>;
 }) {
   const [values, setValues] = useState<CommandValues>({});
   const [provider, setProvider] = useState<CreativeProvider>("auto");
   const [permission, setPermission] = useState(false);
+  const [plan, setPlan] = useState<CommandFramePlan | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planCost, setPlanCost] = useState<number | null>(null);
+  const planToken = useRef(0);
 
   useEffect(() => {
     if (!command || !open) return;
     setValues(defaultValues(command));
     setProvider(command.providers[0] ?? "auto");
     setPermission(false);
+    setPlan(null); setPlanning(false); setPlanError(null); setPlanCost(null);
+    planToken.current += 1;
   }, [command, open]);
 
   const consent = command ? consentRequirement(command, selection) : null;
   const readiness = useMemo(
-    () => (command ? checkCommand(command, values, selection, { permissionConfirmed: permission }) : null),
-    [command, permission, selection, values],
+    () => (command ? checkCommand(command, values, selection, { permissionConfirmed: permission, plan }) : null),
+    [command, permission, plan, selection, values],
   );
 
   if (!command) return null;
@@ -70,6 +87,32 @@ export default function CommandPanel({
   const cost = estimateCommandCost(command, values);
   const rule = command.selection;
   const matched = rule ? selection.filter((item) => !rule.types.length || rule.types.includes(item.nodeType)) : selection;
+  const pictures = commandPictures(command, values, selection);
+  const unsent = matched.filter((item) => item.assetId && item.includeInContext !== false).length - pictures.length;
+  const direction = command.framePlan ? String(values[command.framePlan.directionKey] ?? "").trim() : "";
+
+  const makePlan = async () => {
+    if (!onPlan) return;
+    const token = ++planToken.current;
+    setPlanning(true); setPlanError(null);
+    try {
+      const result = await onPlan(values, pictures);
+      if (token !== planToken.current) return;
+      setPlan(result.plan); setPlanCost(result.costUsd ?? null);
+    } catch (failure) {
+      if (token === planToken.current) setPlanError(failure instanceof Error ? failure.message : "The frames could not be planned.");
+    } finally {
+      if (token === planToken.current) setPlanning(false);
+    }
+  };
+  const editFrame = (index: number, change: Partial<CommandFramePlan["frames"][number]>) =>
+    setPlan((current) => current && { ...current, frames: current.frames.map((frame, position) => (position === index ? { ...frame, ...change } : frame)) });
+  const togglePicture = (index: number, assetId: string) =>
+    setPlan((current) => current && {
+      ...current,
+      frames: current.frames.map((frame, position) => position !== index ? frame
+        : { ...frame, assetIds: frame.assetIds.includes(assetId) ? frame.assetIds.filter((id) => id !== assetId) : [...frame.assetIds, assetId] }),
+    });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -91,7 +134,37 @@ export default function CommandPanel({
 
         <div className="max-h-[58vh] space-y-4 overflow-y-auto py-4">
 
-          {rule && (
+          {rule && command.pictureRoles && (
+            <div className="rounded-lg border p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">{rule.label}</p>
+              {pictures.length ? (
+                <ul className="mt-2 space-y-1.5">
+                  {pictures.map(({ item, role }) => (
+                    <li key={item.id} className="flex items-center gap-2.5">
+                      {item.imageUrl
+                        ? <img src={item.imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />
+                        : <span className="h-9 w-9 shrink-0 rounded border bg-muted" aria-hidden="true" />}
+                      <span className="min-w-0 flex-1 truncate text-xs">{item.title || "Untitled"}</span>
+                      <Select value={role} onValueChange={(value) => set(roleKey(item.id), value)}>
+                        <SelectTrigger aria-label={`What ${item.title || "this picture"} is for`} className="h-8 w-44 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>{PICTURE_ROLES.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">None selected. To build the board from your own pictures, ⌘-click them on the canvas before opening this.</p>
+              )}
+              {pictures.length > 0 && (
+                <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+                  The product is copied exactly wherever it appears; a style picture lends its colour, light and texture and is never copied.
+                  {unsent > 0 && ` Only the first ${MAX_COMMAND_REFERENCES} pictures are used; ${unsent} more ${unsent === 1 ? "is" : "are"} selected.`}
+                </p>
+              )}
+            </div>
+          )}
+
+          {rule && !command.pictureRoles && (
             <div className="rounded-lg border p-3">
               <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">{rule.label}</p>
               <div className="mt-2 space-y-1">
@@ -162,6 +235,64 @@ export default function CommandPanel({
             </div>
           ))}
 
+          {command.framePlan && onPlan && (
+            <section aria-label="Frame plan" className="space-y-2.5 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-muted-foreground">Frame plan</p>
+                <span className="flex gap-1.5">
+                  {plan && <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]" disabled={planning || running} onClick={() => { setPlan(null); setPlanError(null); setPlanCost(null); }}>Clear</Button>}
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-[11px]" disabled={!direction || planning || running} onClick={() => void makePlan()}>
+                    {planning ? <Loader2 size={12} className="mr-1.5 animate-spin" /> : <ListChecks size={12} className="mr-1.5" />}
+                    {planning ? "Planning…" : plan ? "Plan again" : `Plan the ${runs} frame${runs === 1 ? "" : "s"}`}
+                  </Button>
+                </span>
+              </div>
+              {!plan && !planning && (
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  Optional. Claude reads {pictures.length ? "the pictures and " : ""}your direction and gives each frame its own idea{pictures.length ? " and only the pictures it needs" : ""}, for about 2¢. You can edit every frame before you run. Without a plan, every frame gets the same brief.
+                  {!direction && " Write the direction first."}
+                </p>
+              )}
+              {planError && <p role="alert" className="flex items-start gap-1.5 text-[11px] leading-4 text-destructive"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{planError}</p>}
+              {plan && (
+                <>
+                  {plan.summary && <p className="rounded-md bg-muted/60 px-2.5 py-2 text-[11px] leading-4 text-muted-foreground">{plan.summary}</p>}
+                  <ol className="space-y-2">
+                    {plan.frames.map((frame, index) => (
+                      <li key={index} className="space-y-1.5 rounded-md border p-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="w-4 shrink-0 text-center text-[11px] font-semibold tabular-nums text-muted-foreground">{index + 1}</span>
+                          <Input aria-label={`Frame ${index + 1} title`} value={frame.title} maxLength={60} disabled={running} className="h-7 text-xs font-medium"
+                            onChange={(event) => editFrame(index, { title: event.target.value })} />
+                        </div>
+                        <Textarea aria-label={`Frame ${index + 1} brief`} value={frame.brief} maxLength={MAX_BRIEF_CHARS} disabled={running} className="min-h-[68px] text-xs leading-5"
+                          onChange={(event) => editFrame(index, { brief: event.target.value })} />
+                        {pictures.length > 0 && (
+                          <div role="group" aria-label={`Pictures for frame ${index + 1}`} className="flex flex-wrap items-center gap-1.5">
+                            {pictures.map(({ item }) => {
+                              const on = frame.assetIds.includes(item.assetId!);
+                              return (
+                                <button key={item.id} type="button" role="checkbox" aria-checked={on} disabled={running} onClick={() => togglePicture(index, item.assetId!)}
+                                  className={cn("flex max-w-44 items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                                    on ? "border-[#CB2039]/60 bg-[#CB2039]/10 text-foreground" : "border-dashed text-muted-foreground hover:bg-muted")}>
+                                  {item.imageUrl ? <img src={item.imageUrl} alt="" className={cn("h-5 w-5 rounded-full object-cover", !on && "opacity-50")} /> : <span className="h-5 w-5 rounded-full bg-muted" aria-hidden="true" />}
+                                  <span className="truncate">{item.title || "Picture"}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="text-[10px] leading-4 text-muted-foreground">
+                    {pictures.length > 0 && "Highlighted pictures go to that frame. "}{planCost != null && `Planned for ${formatUsd(planCost)} in Canvas AI.`}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
           <div className="space-y-1.5">
             <Label htmlFor="command-provider" className="text-xs">Provider</Label>
             <Select value={provider} onValueChange={(value) => setProvider(value as CreativeProvider)}>
@@ -206,8 +337,8 @@ export default function CommandPanel({
           </span>
           <span className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="button" size="sm" className="bg-[#CB2039]" disabled={!readiness?.ok || running}
-              onClick={() => onRun(values, provider, permission)}>
+            <Button type="button" size="sm" className="bg-[#CB2039]" disabled={!readiness?.ok || running || planning}
+              onClick={() => onRun(values, provider, permission, plan)}>
               {running && <Loader2 size={13} className="mr-1.5 animate-spin" />}
               {running && progress ? `${progress.done} of ${progress.total}…` : `Run ${command.name}`}
             </Button>

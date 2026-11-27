@@ -18,24 +18,25 @@ import SeriesDialog, { type SeriesCandidate } from "@/components/creative-canvas
 import CanvasHelpDialog from "@/components/creative-canvas/CanvasHelpDialog";
 import ConnectionInspector from "@/components/creative-canvas/ConnectionInspector";
 import CommandPalette from "@/components/creative-canvas/CommandPalette";
-import CommandPanel from "@/components/creative-canvas/CommandPanel";
+import CommandPanel, { type CommandPictures } from "@/components/creative-canvas/CommandPanel";
 import AnimateDialog, { type AnimateFrame, type AnimatePlan, type ShotDraft } from "@/components/creative-canvas/AnimateDialog";
 import { toast } from "@/hooks/use-toast";
 import { useLanguage } from "@/hooks/useLanguage";
-import { useAnimateImage, useBrandContext, useCreativeAssets, useCreativeCanvas, useCreativeGenerations, useCreateDecision, useCreativeProviderStatus, useCreativeUsage, useGenerateCreative, useSaveBrandContext, useSaveCreativeCanvas, useUploadCreativeAsset, useVideoJobChecks } from "@/hooks/useCreativeCanvas";
+import { useAnimateImage, useBrandContext, useCreativeAssets, useCreativeCanvas, useCreativeGenerations, useCreateDecision, useCreativeProviderStatus, useCreativeUsage, useGenerateCreative, usePlanFrames, useSaveBrandContext, useSaveCreativeCanvas, useUploadCreativeAsset, useVideoJobChecks } from "@/hooks/useCreativeCanvas";
 import { edgeAppearance, edgeKindOf, flowToScene, isMadeFrom, sceneToFlow, type CreativeFlowEdge, type CreativeFlowNode, type CreativeNodeData } from "@/lib/creative-canvas/react-flow-adapter";
 import { createEmptyScene, makeIdempotencyKey, restoreScene, sceneFingerprint, serializeScene, type CreativeSceneDocument } from "@/lib/creative-canvas/scene";
 import { collectInheritedContext, pictureSourceIds, sequencePath, sequencePosition, type CreativeEdgeKind } from "@/lib/creative-canvas/graph";
 import { runPaced, runSeries, type SeriesPlan } from "@/lib/creative-canvas/series";
 import { buildCommandRequest, parseSlash, type CommandSelectionItem } from "@/lib/creative-canvas/commands/registry";
-import type { CommandDefinition, CommandValues } from "@/lib/creative-canvas/commands/types";
+import { commandRuns } from "@/lib/creative-canvas/commands/catalog";
+import type { CommandDefinition, CommandFramePlan, CommandValues } from "@/lib/creative-canvas/commands/types";
 import { exportFileName, isArtworkNode, planExport } from "@/lib/creative-canvas/export-batch";
 import { assetCardSize } from "@/lib/creative-canvas/asset-layout";
 import { embedPngMetadata, exportProvenance, LV_EXPORT_PROVENANCE } from "@/lib/creative-canvas/png-metadata";
 import { isVideoAsset, type BrandContext, type CreativeDecision, type CreativeNodeType, type CreativeOperation, type CreativeProvider } from "@/lib/creative-canvas/types";
 import { formatUsd } from "@/lib/creative-canvas/video";
 import { visionImage } from "@/lib/creative-canvas/vision-image";
-import { MAX_FRAMES, animateContext, shapeRatio, type AnimateCard, type AnimateCharacter, type AnimateNote } from "@/lib/creative-canvas/video-approaches";
+import { MAX_KEYFRAMES, animateContext, shapeRatio, type AnimateCard, type AnimateCharacter, type AnimateNote } from "@/lib/creative-canvas/video-approaches";
 
 const NODE_TOOLS: Array<{ type: CreativeNodeType; label: string; icon: typeof Type; title: string; body: string; accent?: string; size?: [number, number]; group?: "ugc" }> = [
   { type: "text", label: "Text", icon: Type, title: "Headline concept", body: "Write directly in this block." },
@@ -171,7 +172,7 @@ export default function CreativeCanvasWorkspace() {
   // are switched off invited people to pick one that cannot run, and named
   // vendors the workspace is not configured to use.
   const enabledProviders = (providerStatusData ?? []).filter((item) => item.enabled);
-  const createDecision = useCreateDecision(); const saveCanvas = useSaveCreativeCanvas(canvas); const saveBrand = useSaveBrandContext(canvas?.project_id, canvas?.org_id); const uploadAsset = useUploadCreativeAsset(canvas?.project_id, canvas?.org_id); const generate = useGenerateCreative(); const animate = useAnimateImage();
+  const createDecision = useCreateDecision(); const saveCanvas = useSaveCreativeCanvas(canvas); const saveBrand = useSaveBrandContext(canvas?.project_id, canvas?.org_id); const uploadAsset = useUploadCreativeAsset(canvas?.project_id, canvas?.org_id); const generate = useGenerateCreative(); const planFrames = usePlanFrames(); const animate = useAnimateImage();
   const [animateSelection, setAnimateSelection] = useState<{ frames: AnimateFrame[]; characters: AnimateCharacter[]; notes: AnimateNote[] } | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<CreativeFlowNode>([]); const [edges, setEdges, onEdgesChange] = useEdgesState<CreativeFlowEdge>([]); const [flow, setFlow] = useState<ReactFlowInstance<CreativeFlowNode, CreativeFlowEdge> | null>(null);
   const viewportRef = useRef<Viewport>({ x: 0, y: 0, zoom: 1 }); const nodesRef = useRef(nodes); const edgesRef = useRef(edges); nodesRef.current = nodes; edgesRef.current = edges;
@@ -340,7 +341,7 @@ export default function CreativeCanvasWorkspace() {
   /** Character sheets selected without a picture: the clip starts from the characters themselves. */
   const animateSheets = useMemo(() => (animateFrames.length ? [] : selection.map(animateCard).filter((card) => card.imageUrl && card.nodeType === "character")), [animateCard, animateFrames.length, selection]);
   const openAnimate = () => {
-    if ((!animateFrames.length && !animateSheets.length) || animateFrames.length > MAX_FRAMES) return;
+    if ((!animateFrames.length && !animateSheets.length) || animateFrames.length > MAX_KEYFRAMES) return;
     // Everything connected into the frames (or the sheets): characters, direction, script, brief.
     const connected = collectInheritedContext(graphEdges, (animateFrames.length ? animateFrames : animateSheets).map((card) => card.id), {
       isExcluded: (id) => nodes.find((node) => node.id === id)?.data.includeInContext === false,
@@ -355,7 +356,8 @@ export default function CreativeCanvasWorkspace() {
   /**
    * Queues the clips and puts each card on the canvas straight away: beside the
    * picture for one clip, under each frame for a storyboard, joined in order by
-   * Then arrows. A card shows its clip rendering and plays it once it is stored.
+   * Then arrows. A clip through several pictures sits beside the last, joined
+   * to every one. A card shows its clip rendering and plays it once it is stored.
    */
   const runAnimate = async (plan: AnimatePlan, onProgress: (done: number, total: number) => void) => {
     if (!canvas || !animateSelection) return;
@@ -372,6 +374,14 @@ export default function CreativeCanvasWorkspace() {
     const sequenceId = crypto.randomUUID();
     const jobs = plan.mode === "frames"
       ? frames.map((frame, index) => ({ anchorId: frame.id, madeFrom: [frame.id], title: frame.title, body: quoted(plan.shots[index]), request: { ...base, ...line(plan.shots[index]), sourceAssetId: frame.assetId, sequence: { id: sequenceId, step: index + 1, total: frames.length } } }))
+      : plan.mode === "keyframes"
+        ? [{
+          anchorId: frames[frames.length - 1].id,
+          madeFrom: frames.map((frame) => frame.id),
+          title: `Clip through ${frames.length} pictures`,
+          body: quoted(plan.shots[0]),
+          request: { ...base, ...line(plan.shots[0]), sourceAssetId: frames[0].assetId, keyframeAssetIds: frames.slice(1).map((frame) => frame.assetId) },
+        }]
       : [{
         anchorId: frames[0]?.id ?? sheetCards[0]?.id,
         madeFrom: frames[0] ? [frames[0].id] : sheetCards.map((character) => character.id),
@@ -390,13 +400,15 @@ export default function CreativeCanvasWorkspace() {
         const result = await animate.mutateAsync({ ...job.request, idempotencyKey: makeIdempotencyKey(canvas.id, "generate_video") });
         spent += result.estimateUsd ?? 0;
         const anchor = nodesRef.current.find((node) => node.id === job.anchorId);
-        const ratio = frames.length ? anchor?.data.assetAspectRatio ?? 1 : shapeRatio(plan.aspectRatio);
+        // The first picture sets a clip's shape, even when the card sits beside the last.
+        const shaper = plan.mode === "keyframes" ? nodesRef.current.find((node) => node.id === frames[0].id) : anchor;
+        const ratio = frames.length ? shaper?.data.assetAspectRatio ?? 1 : shapeRatio(plan.aspectRatio);
         const size = assetCardSize(ratio, Math.min(360, Number(anchor?.measured?.width ?? anchor?.style?.width ?? 360)));
         const bounds = anchor ? getNodesBounds([anchor]) : null;
         const point = !bounds ? canvasCenter()
           : plan.mode === "frames" ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height + 64 + size.height / 2 }
             : { x: bounds.x + bounds.width + 56 + size.width / 2, y: bounds.y + size.height / 2 };
-        const title = `${job.title || "Picture"} · ${plan.mode === "frames" ? `shot ${index + 1}` : plan.mode === "multishot" ? `${plan.shots.length}-shot clip` : "clip"}`;
+        const title = plan.mode === "keyframes" ? job.title : `${job.title || "Picture"} · ${plan.mode === "frames" ? `shot ${index + 1}` : plan.mode === "multishot" ? `${plan.shots.length}-shot clip` : "clip"}`;
         const id = addNode("video", { title, body: job.body, status: "processing", generationId: result.generation.id, width: size.width, height: size.height }, point);
         linkMadeFrom(job.madeFrom, id);
         clips.push(id);
@@ -619,6 +631,7 @@ export default function CreativeCanvasWorkspace() {
     title: node.data.title,
     text: node.data.body,
     assetId: node.data.assetId || undefined,
+    imageUrl: node.data.assetId ? assets.find((asset) => asset.id === node.data.assetId && asset.mime_type.startsWith("image/"))?.signedUrl ?? undefined : undefined,
     includeInContext: node.data.includeInContext !== false,
   }));
   const commandContext = {
@@ -655,13 +668,53 @@ export default function CreativeCanvasWorkspace() {
    * source is never altered — an outfit transfer leaves the original photograph
    * exactly where it was.
    */
-  const runCommand = async (values: CommandValues, chosenProvider: CreativeProvider, permissionConfirmed: boolean) => {
+  /**
+   * Briefs each frame of a planned command from the pictures sent with it. The
+   * planner sees the pictures shrunk, as the shot writer does, and the text of
+   * the cards selected or connected; it answers in picture numbers, kept here as
+   * the assets they stand for.
+   */
+  const planCommandFrames = async (values: CommandValues, pictures: CommandPictures): Promise<{ plan: CommandFramePlan; costUsd?: number }> => {
+    const command = activeCommand;
+    if (!canvas || !command?.framePlan) throw new Error("Open the command again to plan its frames.");
+    const images = await Promise.all(pictures.map(({ item }) => {
+      if (!item.imageUrl) throw new Error(`“${item.title || "A picture"}” could not be read. Refresh the canvas and try again.`);
+      return visionImage(item.imageUrl);
+    }));
+    const notes = selectedContext
+      .filter((node) => !node.assetId && typeof node.text === "string" && node.text.trim())
+      .slice(0, 8)
+      .map((node) => ({ type: node.type, title: (node.title ?? "").slice(0, 200), text: node.text.slice(0, 3000) }));
+    const result = await planFrames.mutateAsync({
+      projectId: canvas.project_id, canvasId: canvas.id, orgId: canvas.org_id,
+      idempotencyKey: `${canvas.id}:plan_frames:${crypto.randomUUID()}`,
+      direction: String(values[command.framePlan.directionKey] ?? ""),
+      avoid: command.framePlan.avoidKey ? String(values[command.framePlan.avoidKey] ?? "") : "",
+      count: commandRuns(command, values), aspect: String(values.aspect ?? "square"),
+      // An uploaded picture's caption is a placeholder until someone writes one,
+      // and a generated one's is the instruction that made it; neither describes it.
+      pictures: pictures.map(({ item, role }) => ({ title: item.title, role, notes: item.nodeType === "reference" || item.nodeType === "character" ? (item.text === "Reference notes" ? "" : item.text.slice(0, 2000)) : "" })),
+      images, notes,
+    });
+    return {
+      costUsd: result.costUsd,
+      plan: {
+        summary: result.plan.summary,
+        frames: result.plan.frames.map((frame) => ({
+          title: frame.title, brief: frame.brief,
+          assetIds: frame.pictures.map((number) => pictures[number - 1]?.item.assetId).filter((id): id is string => Boolean(id)),
+        })),
+      },
+    };
+  };
+
+  const runCommand = async (values: CommandValues, chosenProvider: CreativeProvider, permissionConfirmed: boolean, plan: CommandFramePlan | null) => {
     const command = activeCommand;
     if (!canvas || !command) return;
 
     let request;
     try {
-      request = buildCommandRequest(command, values, commandSelection, commandContext, { permissionConfirmed });
+      request = buildCommandRequest(command, values, commandSelection, commandContext, { permissionConfirmed, plan });
     } catch (error) {
       toast({ title: "Cannot run yet", description: error instanceof Error ? error.message : "Check the panel.", variant: "destructive" });
       return;
@@ -689,21 +742,24 @@ export default function CreativeCanvasWorkspace() {
     const visionImages = await visionImagesFor(request.operation, request.referenceAssetIds);
     const results = await runPaced(Array.from({ length: request.runs }, (_, index) => index), async (index) => {
       const point = placeAt(index);
+      // A planned run has its own brief and only the pictures it was given.
+      const frame = request.frames?.[index];
+      const instruction = frame?.instruction ?? request.instruction;
       try {
         const result = await generate.mutateAsync({
           projectId: canvas.project_id, canvasId: canvas.id, orgId: canvas.org_id,
-          operation: request.operation, instruction: request.instruction, provider: chosenProvider,
+          operation: request.operation, instruction, provider: chosenProvider,
           idempotencyKey: `${runId}-${index}`,
           selectedNodes: selectedContext, brandContext: brandDraft,
-          referenceAssetIds: request.referenceAssetIds, visionImages, language, placement: point,
+          referenceAssetIds: frame?.referenceAssetIds ?? request.referenceAssetIds, visionImages, language, placement: point,
           aspect: request.aspect,
           command: { commandId: request.audit.commandId, trigger: request.audit.trigger, values: request.audit.values as Record<string, unknown> },
         });
-        const label = request.runs > 1 ? `${command.name} ${index + 1}` : command.name;
+        const label = request.runs > 1 ? `${command.name} ${index + 1}${frame ? ` · ${frame.title}` : ""}` : command.name;
         // A command can say what its picture is, such as a character sheet becoming a Character card.
         const id = result.asset?.signedUrl
-          ? addNode(command.result?.nodeType ?? "image", { title: command.result?.title(values) ?? label, body: command.result?.body(values) ?? request.instruction, assetId: result.asset.id, assetUrl: result.asset.signedUrl, status: "generated", width: size[0], height: size[1] }, point)
-          : addNode("conversation", { title: label, body: `${request.instruction}\n\n${result.generation.output_text ?? "Completed."}`, status: "generated", width: 440, height: 360 }, point);
+          ? addNode(command.result?.nodeType ?? "image", { title: command.result?.title(values) ?? label, body: command.result?.body(values) ?? instruction, assetId: result.asset.id, assetUrl: result.asset.signedUrl, status: "generated", width: size[0], height: size[1] }, point)
+          : addNode("conversation", { title: label, body: `${instruction}\n\n${result.generation.output_text ?? "Completed."}`, status: "generated", width: 440, height: 360 }, point);
         created.push(id);
         // Visible lineage: every source informs what came out of it.
         linkMadeFrom(sourceIds, id);
@@ -858,7 +914,7 @@ export default function CreativeCanvasWorkspace() {
     <header className="creative-canvas-topbar"><div className="flex min-w-0 items-center gap-3"><Button asChild size="icon" variant="ghost" className="text-white/70 hover:bg-white/10 hover:text-white"><Link to="/dashboard/creative-canvas" aria-label="Back to Canvas projects"><ArrowLeft size={17} /></Link></Button><div className="h-5 w-px bg-white/10" /><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{canvas.projects.name}</p><p className="truncate text-[11px] text-white/45">{canvas.projects.client_name || "LV Branding internal"} · {canvas.name}</p></div></div><div className="flex items-center gap-2"><span className={`creative-save-state creative-save-state--${saveState}`}>{saveState === "saving" ? <Loader2 size={12} className="animate-spin" /> : saveState === "offline" ? <WifiOff size={12} /> : saveState === "error" ? <CloudOff size={12} /> : saveState === "saved" ? <Cloud size={12} /> : <Save size={12} />}{saveState}</span><Button size="icon" variant="ghost" className="h-8 w-8 text-white/55 hover:bg-white/10 hover:text-white" title="How nodes work" aria-label="How nodes work" onClick={() => setHelpOpen(true)}><HelpCircle size={16} /></Button><Select value={exportPreset} onValueChange={setExportPreset}><SelectTrigger className="h-8 w-[210px] border-white/10 bg-white/5 text-xs text-white" aria-label="Export size"><SelectValue /></SelectTrigger><SelectContent>{PRESET_GROUPS.map((group) => { const items = EXPORT_PRESETS.filter((preset) => preset.group === group); return items.length ? <SelectGroup key={group}><SelectLabel>{group}</SelectLabel>{items.map((preset) => <SelectItem key={preset.value} value={preset.value}>{preset.label}</SelectItem>)}</SelectGroup> : null; })}</SelectContent></Select><Button size="sm" variant="ghost" className="text-white/70" title={batchCount ? `Export ${batchCount} pieces as a ZIP of PNGs` : "Export the selected artwork as a PNG"} disabled={Boolean(exporting)} onClick={() => void exportSelection("png")}>{exporting === "png" ? <Loader2 size={14} className="mr-1.5 animate-spin" /> : <Download size={14} className="mr-1.5" />}{exporting === "png" && exportProgress ? `${exportProgress.done}/${exportProgress.total}` : batchCount ? `ZIP · ${batchCount}` : "PNG"}</Button><Button size="sm" className="bg-[#CB2039]" title={batchCount ? `Export ${batchCount} pieces as a ${batchCount}-page PDF` : "Export the selected artwork as a PDF"} disabled={Boolean(exporting)} onClick={() => void exportSelection("pdf")}>{exporting === "pdf" && <Loader2 size={14} className="mr-1.5 animate-spin" />}{exporting === "pdf" && exportProgress ? `${exportProgress.done}/${exportProgress.total}` : batchCount ? `PDF · ${batchCount} pages` : "Export PDF"}</Button></div></header>
     <div className="creative-canvas-stage">
       <aside className={`creative-toolbar ${leftOpen ? "creative-toolbar--open" : ""}`}><button className="creative-panel-toggle" onClick={() => setLeftOpen(!leftOpen)} aria-label={leftOpen ? "Collapse creation toolbar" : "Open creation toolbar"}>{leftOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}</button><div className="p-2">{leftOpen && <p className="creative-toolbar__heading">Add</p>}<div className={leftOpen ? "creative-tool-grid" : "space-y-1"}>{NODE_TOOLS.filter((tool) => !tool.group).map(({ type, label, icon: Icon }) => <button key={type} className="creative-tool-button" title={label} onClick={() => addNode(type)}><Icon size={16} />{leftOpen && <span>{label}</span>}</button>)}</div><div className="creative-toolbar__divider" /><button ref={ugcToggle} className="creative-tool-button" title="UGC blocks" onClick={() => setUgcOpen(!ugcOpen)} aria-expanded={ugcOpen}><Video size={16} />{leftOpen && <><span>UGC blocks</span>{ugcOpen ? <ChevronLeft size={13} className="ml-auto rotate-90 opacity-50" /> : <ChevronRight size={13} className="ml-auto opacity-50" />}</>}</button>{ugcOpen && <div className={leftOpen ? "creative-tool-grid mt-1" : "mt-1 space-y-1"}>{NODE_TOOLS.filter((tool) => tool.group === "ugc").map(({ type, label, icon: Icon }) => <button key={type} className="creative-tool-button" title={label} onClick={() => addNode(type)}><Icon size={15} />{leftOpen && <span>{label}</span>}</button>)}</div>}<button className="creative-tool-button" title="Upload references" onClick={() => fileInput.current?.click()}><Upload size={16} />{leftOpen && <span>Upload</span>}</button><input ref={fileInput} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={(event) => event.target.files && void upload(event.target.files)} /><div className="creative-toolbar__divider" /><button className="creative-tool-button" onClick={() => { setPaletteQuery(""); setPaletteOpen(true); }} title="Search the LV Creative Command System"><Slash size={16} />{leftOpen && <span>Commands</span>}</button><button className="creative-tool-button" onClick={() => setSeriesOpen(true)} title="Combine selected objects into a grid of posts"><Grid3x3 size={16} />{leftOpen && <span>Series</span>}</button></div></aside>
-      {selection.length > 0 && <div className="creative-selection-actions"><span className="max-w-40 truncate px-1 text-xs text-white/55">{selection.length === 1 ? selection[0].data.title : `${selection.length} selected`}</span>{(animateFrames.length > 0 || animateSheets.length > 0) && <Button size="sm" className="h-8 bg-[#CB2039] px-3 text-white hover:bg-[#b01b31]" title={animateFrames.length > MAX_FRAMES ? `Select up to ${MAX_FRAMES} frames to animate` : animateFrames.length > 1 ? "Turn these frames into a storyboard of clips" : animateSheets.length ? `Make a video clip with ${animateSheets.length > 1 ? "these characters" : "this character"}` : "Turn this picture into a video clip"} disabled={saveState === "offline" || animateFrames.length > MAX_FRAMES} onClick={openAnimate}><Clapperboard size={13} className="mr-1.5" />{animateFrames.length > 1 ? `Animate ${animateFrames.length}` : "Animate"}</Button>}{selection.length === 1 && <Select value={["favorite","shortlisted","rejected","needs_revision","client_selected","approved_final"].includes(selection[0].data.status) ? selection[0].data.status : undefined} onValueChange={(value) => void applyDecision(value as CreativeDecision)}><SelectTrigger className="h-8 w-36 border-white/10 bg-white/5 text-xs text-white"><SelectValue placeholder="Set decision" /></SelectTrigger><SelectContent><SelectItem value="favorite">Favorite</SelectItem><SelectItem value="shortlisted">Shortlisted</SelectItem><SelectItem value="needs_revision">Needs revision</SelectItem><SelectItem value="rejected">Rejected</SelectItem><SelectItem value="client_selected">Client selected</SelectItem><SelectItem value="approved_final">Approved final</SelectItem></SelectContent></Select>}<span className="h-5 w-px bg-white/10" aria-hidden="true" /><Button size="icon" variant="ghost" className="h-8 w-8" title="Bring forward" aria-label="Bring forward" onClick={() => changeOrder(1)}><ArrowUpToLine size={14} /></Button><Button size="icon" variant="ghost" className="h-8 w-8" title="Send backward" aria-label="Send backward" onClick={() => changeOrder(-1)}><ArrowDownToLine size={14} /></Button>{selection.length > 1 && <Button size="icon" variant="ghost" className="h-8 w-8" title="Group into a frame" aria-label="Group into a frame" onClick={groupSelection}><Group size={14} /></Button>}{selection.some((node) => nodes.some((child) => child.parentId === node.id)) && <Button size="icon" variant="ghost" className="h-8 w-8" title="Ungroup" aria-label="Ungroup" onClick={ungroupSelection}><Ungroup size={14} /></Button>}{selectedAsset?.signedUrl && <Button size="icon" variant="ghost" className="h-8 w-8" title="Download the original" aria-label="Download the original" onClick={async () => { try { const response = await fetch(selectedAsset.signedUrl!); downloadBlob(await response.blob(), selectedAsset.original_filename); } catch { toast({ title: "Download failed", variant: "destructive" }); } }}><Download size={14} /></Button>}</div>}
+      {selection.length > 0 && <div className="creative-selection-actions"><span className="max-w-40 truncate px-1 text-xs text-white/55">{selection.length === 1 ? selection[0].data.title : `${selection.length} selected`}</span>{(animateFrames.length > 0 || animateSheets.length > 0) && <Button size="sm" className="h-8 bg-[#CB2039] px-3 text-white hover:bg-[#b01b31]" title={animateFrames.length > MAX_KEYFRAMES ? `Select up to ${MAX_KEYFRAMES} frames to animate` : animateFrames.length > 1 ? "Turn these frames into one clip through them, or a clip each" : animateSheets.length ? `Make a video clip with ${animateSheets.length > 1 ? "these characters" : "this character"}` : "Turn this picture into a video clip"} disabled={saveState === "offline" || animateFrames.length > MAX_KEYFRAMES} onClick={openAnimate}><Clapperboard size={13} className="mr-1.5" />{animateFrames.length > 1 ? `Animate ${animateFrames.length}` : "Animate"}</Button>}{selection.length === 1 && <Select value={["favorite","shortlisted","rejected","needs_revision","client_selected","approved_final"].includes(selection[0].data.status) ? selection[0].data.status : undefined} onValueChange={(value) => void applyDecision(value as CreativeDecision)}><SelectTrigger className="h-8 w-36 border-white/10 bg-white/5 text-xs text-white"><SelectValue placeholder="Set decision" /></SelectTrigger><SelectContent><SelectItem value="favorite">Favorite</SelectItem><SelectItem value="shortlisted">Shortlisted</SelectItem><SelectItem value="needs_revision">Needs revision</SelectItem><SelectItem value="rejected">Rejected</SelectItem><SelectItem value="client_selected">Client selected</SelectItem><SelectItem value="approved_final">Approved final</SelectItem></SelectContent></Select>}<span className="h-5 w-px bg-white/10" aria-hidden="true" /><Button size="icon" variant="ghost" className="h-8 w-8" title="Bring forward" aria-label="Bring forward" onClick={() => changeOrder(1)}><ArrowUpToLine size={14} /></Button><Button size="icon" variant="ghost" className="h-8 w-8" title="Send backward" aria-label="Send backward" onClick={() => changeOrder(-1)}><ArrowDownToLine size={14} /></Button>{selection.length > 1 && <Button size="icon" variant="ghost" className="h-8 w-8" title="Group into a frame" aria-label="Group into a frame" onClick={groupSelection}><Group size={14} /></Button>}{selection.some((node) => nodes.some((child) => child.parentId === node.id)) && <Button size="icon" variant="ghost" className="h-8 w-8" title="Ungroup" aria-label="Ungroup" onClick={ungroupSelection}><Ungroup size={14} /></Button>}{selectedAsset?.signedUrl && <Button size="icon" variant="ghost" className="h-8 w-8" title="Download the original" aria-label="Download the original" onClick={async () => { try { const response = await fetch(selectedAsset.signedUrl!); downloadBlob(await response.blob(), selectedAsset.original_filename); } catch { toast({ title: "Download failed", variant: "destructive" }); } }}><Download size={14} /></Button>}</div>}
       <main className="creative-flow-wrap"><CreativeNodeActionsProvider updateNodeData={updateNodeData} fitNodeToAsset={fitNodeToAsset}><ReactFlow<CreativeFlowNode, CreativeFlowEdge> nodes={nodes} edges={edges} nodeTypes={creativeNodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect} onInit={(instance) => { setFlow(instance); void instance.setViewport(viewportRef.current); }} onNodeDragStart={recordHistory} onMoveEnd={(_, viewport) => { viewportRef.current = viewport; if (!hydrated.current) return; const next = flowToScene(nodesRef.current, edgesRef.current, viewport); /* Restoring the saved view on open ends a move too; only a view that differs from the saved one is worth a save. */ if (sceneFingerprint(serializeScene(next)) === lastSavedScene.current) return; setPendingScene(next); setSaveState(navigator.onLine ? "unsaved" : "offline"); }} deleteKeyCode={null} multiSelectionKeyCode={["Meta", "Control"]} selectionOnDrag panOnDrag={[1, 2]} minZoom={.1} maxZoom={4} fitViewOptions={{ padding: .15 }}><Background variant={BackgroundVariant.Dots} gap={20} size={1} color="rgba(255,255,255,.14)" /><Controls position="bottom-left" showInteractive={false} fitViewOptions={{ padding: .15, duration: 250 }}><ControlButton title="Fit selection" aria-label="Fit selection" disabled={!selection.length} onClick={() => void flow?.fitView({ nodes: selection, padding: .25, duration: 250 })}><Focus /></ControlButton><ControlButton title={mapOpen ? "Hide map" : "Show map"} aria-label={mapOpen ? "Hide map" : "Show map"} aria-pressed={mapOpen} onClick={() => setMapOpen((open) => !open)}><MapIcon /></ControlButton></Controls>{mapOpen && <MiniMap position="bottom-right" pannable zoomable nodeColor={(node) => String(node.data.accent)} maskColor="rgba(23,20,21,.76)" style={{ width: 168, height: 110 }} />}</ReactFlow></CreativeNodeActionsProvider>{nodes.length === 0 && <div className="creative-empty-state"><div className="creative-empty-mark"><Sparkles size={22} /></div><h2>Begin with direction, not decoration.</h2><p>Build a brief, upload the right references, then turn strategy into creative work.</p><div><Button size="sm" onClick={() => addNode("brand_context")}><Plus size={14} className="mr-1.5" />Add project brief</Button><Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}><Upload size={14} className="mr-1.5" />Upload references</Button><Button size="sm" variant="outline" onClick={() => addNode("creative_direction")}><Sparkles size={14} className="mr-1.5" />Creative direction</Button></div></div>}</main>
       <aside className={`creative-inspector ${rightOpen ? "creative-inspector--open" : ""}`}><button className="creative-panel-toggle creative-panel-toggle--right" onClick={() => setRightOpen(!rightOpen)} aria-label={rightOpen ? "Collapse inspector" : "Open inspector"}>{rightOpen ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}</button>{rightOpen && <Tabs defaultValue="properties" className="flex min-h-0 flex-col"><TabsList className="m-2 grid grid-cols-4 bg-white/5"><TabsTrigger value="properties">Object</TabsTrigger><TabsTrigger value="brand">Brand</TabsTrigger><TabsTrigger value="assets">Assets</TabsTrigger><TabsTrigger value="history">History</TabsTrigger></TabsList><div className="creative-inspector__scroll"><TabsContent value="properties" className="m-0 p-4">{selection.length === 1 ? <div className="space-y-4"><div><p className="creative-inspector-label">Selected object</p><p className="mt-1 text-sm font-medium capitalize text-white">{selection[0].data.nodeType.replaceAll("_", " ")}</p></div><div className="space-y-1.5"><Label className="text-white/70">Title</Label><Input value={selection[0].data.title} onChange={(event) => updateNodeData(selection[0].id, { title: event.target.value })} /></div><div className="space-y-1.5"><Label className="text-white/70">Content</Label><Textarea className="min-h-32" value={selection[0].data.body} onChange={(event) => updateNodeData(selection[0].id, { body: event.target.value })} /></div>{PICTURE_ROLES.some((role) => role.type === selection[0].data.nodeType) && selection[0].data.assetId && <div className="space-y-1.5"><Label className="text-white/70">Use this picture as</Label><Select value={selection[0].data.nodeType} onValueChange={(value) => setPictureRole(selection[0].id, value as CreativeNodeType)}><SelectTrigger className="border-white/10 bg-white/5 text-xs text-white"><SelectValue /></SelectTrigger><SelectContent>{PICTURE_ROLES.map((role) => <SelectItem key={role.type} value={role.type}>{role.label}</SelectItem>)}</SelectContent></Select><p className="text-[11px] leading-4 text-white/40">{PICTURE_ROLES.find((role) => role.type === selection[0].data.nodeType)?.hint}</p></div>}</div> : !selection.length && edgeSelection.length === 1 ? <ConnectionInspector kind={edgeKindOf(edgeSelection[0])} sourceTitle={nodes.find((node) => node.id === edgeSelection[0].source)?.data.title ?? ""} targetTitle={nodes.find((node) => node.id === edgeSelection[0].target)?.data.title ?? ""} onChange={(kind) => setEdgeKind(edgeSelection[0].id, kind)} /> : <div className="py-10 text-center text-sm text-white/45">{selection.length ? `${selection.length} objects selected` : edgeSelection.length ? `${edgeSelection.length} connections selected` : "Select an object or a connection to edit it."}</div>}</TabsContent>
         <TabsContent value="brand" className="m-0 space-y-4 p-4"><div><p className="text-sm font-semibold text-white">Project source of truth</p><p className="mt-1 text-xs leading-5 text-white/45">Only relevant fields and selected objects are sent to AI providers.</p></div>{BRAND_FIELDS.map((field) => <div key={field.key} className="space-y-1.5"><Label className="text-xs text-white/65">{field.label}</Label><Textarea value={brandDraft[field.key] ?? ""} placeholder={field.placeholder} className="min-h-16 bg-white/5 text-xs text-white" onChange={(event) => setBrandDraft((current) => ({ ...current, [field.key]: event.target.value }))} /></div>)}<Button className="w-full bg-[#CB2039]" disabled={saveBrand.isPending} onClick={async () => { try { await saveBrand.mutateAsync(brandDraft); toast({ description: "Brand context saved." }); } catch (error) { toast({ title: "Brand context was not saved", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" }); } }}>{saveBrand.isPending && <Loader2 size={14} className="mr-2 animate-spin" />}Save brand context</Button></TabsContent>
@@ -868,7 +924,7 @@ export default function CreativeCanvasWorkspace() {
     </div>
     <CanvasHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
     <CommandPalette open={paletteOpen} onOpenChange={(next) => { setPaletteOpen(next); if (!next && instruction.startsWith("/")) setInstruction(""); }} initialQuery={paletteQuery} onPick={(command) => { setInstruction(""); setActiveCommand(command); }} />
-    <CommandPanel command={activeCommand} open={Boolean(activeCommand)} onOpenChange={(next) => { if (!next && !commandProgress) setActiveCommand(null); }} selection={commandSelection} running={Boolean(commandProgress)} progress={commandProgress} onRun={(values, chosenProvider, permission) => void runCommand(values, chosenProvider, permission)} />
+    <CommandPanel command={activeCommand} open={Boolean(activeCommand)} onOpenChange={(next) => { if (!next && !commandProgress) setActiveCommand(null); }} selection={commandSelection} running={Boolean(commandProgress)} progress={commandProgress} onRun={(values, chosenProvider, permission, plan) => void runCommand(values, chosenProvider, permission, plan)} onPlan={planCommandFrames} />
     <SeriesDialog open={seriesOpen} onOpenChange={setSeriesOpen} candidates={seriesCandidates} running={Boolean(seriesProgress)} progress={seriesProgress} onRun={(plan) => void runSeriesGeneration(plan)} />
     <AnimateDialog open={Boolean(animateSelection)} onOpenChange={(next) => { if (!next) setAnimateSelection(null); }} projectId={canvas.project_id} orgId={canvas.org_id} canvasId={canvas.id} defaultLanguage={language === "es" ? "es" : "en"}
       frames={animateSelection?.frames ?? []} characters={animateSelection?.characters ?? []} notes={animateSelection?.notes ?? []}

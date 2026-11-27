@@ -36,6 +36,12 @@ export interface VideoRequest {
   shots?: VideoShot[];
   /** Character sheets (signed URLs) that hold each character's look, in @Element order. */
   characterUrls?: string[];
+  /**
+   * Pictures the clip passes through after the first, in order; the last is
+   * where it ends. The model holds them as keyframes and makes the motion in
+   * between, so several pictures become one continuous clip.
+   */
+  keyframeUrls?: string[];
 }
 
 export interface VideoModel {
@@ -58,6 +64,8 @@ export interface VideoModel {
   characterLock: boolean;
   /** Can make a clip from character sheets alone, with no starting picture. */
   fromCharacters: boolean;
+  /** Pictures one clip can pass through, the first included; 1 when it only starts from one. */
+  keyframes: number;
   /** Characters a single shot's direction may run to. */
   promptLimit: number;
   /** Characters each shot of a multi-shot clip may run to. */
@@ -78,6 +86,15 @@ const DURATIONS = [5, 8, 10, 15];
  */
 const sheetElements = (urls: string[]) => urls.map((url) => ({ frontal_image_url: url, reference_image_urls: [url] }));
 
+/** Kling 4.0's keyframes: up to eight in between, in order, and the last frame. */
+const keyframeFields = (urls: string[] | undefined) => (!urls?.length ? {} : {
+  ...(urls.length > 1 ? { middle_image_urls: urls.slice(0, -1) } : {}),
+  end_image_url: urls[urls.length - 1],
+});
+
+/** The most pictures any model here passes through in one clip: a first frame, eight between, a last. */
+export const MAX_KEYFRAMES = 10;
+
 export const VIDEO_MODELS: VideoModel[] = [
   {
     id: "kling-4",
@@ -92,19 +109,22 @@ export const VIDEO_MODELS: VideoModel[] = [
     multiShot: true,
     characterLock: true,
     fromCharacters: true,
+    // fal: a first frame, "ordered keyframes between the first and last frames (max 8)", and a last frame, at both endpoints.
+    keyframes: MAX_KEYFRAMES,
     promptLimit: 2000,
     // fal: each shot's prompt is at most 512 characters.
     shotPromptLimit: 512,
+    // fal lists no extra charge for keyframes: the price is per second of output.
     pricePerSecond: (resolution) => (resolution === "1080p" ? 0.235 : 0.157),
     input: (request) => {
       // fal: "The video duration is the sum of the shot durations."
       const timing = request.shots?.length
         ? { multi_prompt: request.shots.map((shot) => ({ prompt: shot.prompt, duration: shot.durationSeconds })), duration: request.durationSeconds }
         : { prompt: request.prompt, duration: request.durationSeconds };
-      if (!request.characterUrls?.length) return { start_image_url: request.imageUrl, ...timing, resolution: request.resolution };
+      if (!request.characterUrls?.length) return { start_image_url: request.imageUrl, ...keyframeFields(request.keyframeUrls), ...timing, resolution: request.resolution };
       return {
         // With a first frame, "auto" keeps its shape; without one, the shape is chosen.
-        ...(request.imageUrl ? { start_image_url: request.imageUrl, aspect_ratio: "auto" } : { aspect_ratio: request.aspectRatio ?? "16:9" }),
+        ...(request.imageUrl ? { start_image_url: request.imageUrl, ...keyframeFields(request.keyframeUrls), aspect_ratio: "auto" } : { aspect_ratio: request.aspectRatio ?? "16:9" }),
         ...timing,
         resolution: request.resolution,
         elements: sheetElements(request.characterUrls),
@@ -123,6 +143,7 @@ export const VIDEO_MODELS: VideoModel[] = [
     multiShot: false,
     characterLock: false,
     fromCharacters: false,
+    keyframes: 1,
     promptLimit: 2000,
     shotPromptLimit: 0,
     // fal: "Generated audio does not change the price."
@@ -148,6 +169,8 @@ export const VIDEO_MODELS: VideoModel[] = [
     multiShot: true,
     characterLock: true,
     fromCharacters: false,
+    // fal: `end_image_url`, and no frames in between.
+    keyframes: 2,
     promptLimit: 2000,
     shotPromptLimit: 512,
     pricePerSecond: (_resolution, audio) => (audio ? 0.168 : 0.112),
@@ -159,6 +182,7 @@ export const VIDEO_MODELS: VideoModel[] = [
         : { prompt: request.prompt }),
       duration: String(request.durationSeconds),
       generate_audio: request.audio,
+      ...(request.keyframeUrls?.length ? { end_image_url: request.keyframeUrls[0] } : {}),
       ...(request.characterUrls?.length ? { elements: sheetElements(request.characterUrls) } : {}),
     }),
   },
@@ -195,6 +219,11 @@ export function videoRequestProblem(model: VideoModel | undefined, request: Part
     if (!request.characterUrls?.length) return "Choose a picture to animate, or a character sheet to start from";
     if (!model.fromCharacters) return `${model.label} needs a picture to start from`;
     if (!request.aspectRatio || !VIDEO_ASPECTS.includes(request.aspectRatio)) return "Choose the clip's shape";
+  }
+  if (request.keyframeUrls?.length) {
+    if (request.imageUrl == null) return "Choose the picture the clip starts from";
+    if (request.keyframeUrls.length + 1 > model.keyframes) return model.keyframes > 1 ? `${model.label} passes through up to ${model.keyframes} pictures in one clip` : `${model.label} starts a clip from one picture`;
+    if (request.shots?.length) return "A clip through several pictures is one continuous shot";
   }
   if (request.shots?.length) {
     if (!model.multiShot) return `${model.label} makes one shot per clip`;
@@ -253,6 +282,7 @@ export function videoCatalog() {
     multiShot: model.multiShot,
     characterLock: model.characterLock,
     fromCharacters: model.fromCharacters,
+    keyframes: model.keyframes,
     promptLimit: model.promptLimit,
     shotPromptLimit: model.shotPromptLimit,
     prices: Object.fromEntries(model.resolutions.map((resolution) => [resolution, {

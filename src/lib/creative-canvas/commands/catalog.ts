@@ -5,6 +5,7 @@ import { PEOPLE_COMMANDS } from "./people";
 import { BRAND_COMMANDS } from "./brand";
 import { CHARACTER_COMMANDS } from "./characters";
 import { ASPECT_INPUT, countInput, type CommandCategory, type CommandDefinition, type CommandSafety, type CommandValues } from "./types";
+import { roleRule } from "../../../../supabase/functions/_shared/creative-canvas/frame-plan.ts";
 
 /**
  * Every command LV Creative Canvas knows about.
@@ -16,6 +17,14 @@ import { ASPECT_INPUT, countInput, type CommandCategory, type CommandDefinition,
  */
 
 const text = (value: unknown) => String(value ?? "").trim();
+const clipText = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+
+/**
+ * What a planned mood board frame's instruction may run to. The image prompt
+ * gives an instruction 1,200 characters and cuts the rest, so the frame is
+ * built to fit rather than lose its last lines.
+ */
+const PLANNED_FRAME_ROOM = 1_150;
 
 /**
  * The standing rules for anything depicting a real person.
@@ -303,7 +312,7 @@ const LIVE: CommandDefinition[] = [
     description: "Generate a set of images that establish one visual direction, grouped into a frame.",
     selection: {
       types: [], min: 0, max: 4,
-      label: "Optional references to steer the direction",
+      label: "Optional pictures to build the board from",
     },
     inputs: [
       { key: "theme", label: "The direction", type: "textarea", required: true, placeholder: "Quiet luxury, warm concrete and linen, Houston light, no people…" },
@@ -319,19 +328,43 @@ const LIVE: CommandDefinition[] = [
     confirm: true,
     safety: "standard",
     status: "live",
+    pictureRoles: true,
+    framePlan: { directionKey: "theme", avoidKey: "avoid" },
     runs: (values) => Number(values.count ?? 6),
     // No brand line: the server already names the brand as context, and a
     // second "Brand:" at the top of a board with nothing else to draw came back
     // as frames of the brand's own stationery.
-    instruction: (values, context) => [
-      `One frame from a mood board establishing this direction: ${text(values.theme)}.`,
-      context.pictureCount
-        ? `The attached ${context.pictureCount === 1 ? "picture shows" : "pictures show"} what this mood board is for. Keep the frame in that world: its subject, colours, materials, textures, setting and the people it is for. When the frame shows the subject itself, reproduce it exactly as it appears, label included; other frames can be the details, textures and moments around it.`
-        : "",
-      "Make this frame a distinct facet of the direction: vary the scale, angle, texture or moment rather than restating the brief literally.",
-      text(values.avoid) ? `Avoid: ${text(values.avoid)}.` : "",
-      NO_TEXT,
-    ].filter(Boolean).join("\n\n"),
+    instruction: (values, context) => {
+      const roles = context.pictures?.length
+        ? `The attached ${context.pictures.length === 1 ? "picture" : "pictures"}: ${context.pictures.map((picture, index) => `Image ${index + 1} is ${roleRule(picture.role)}.`).join(" ")}`
+        : context.pictureCount
+          ? `The attached ${context.pictureCount === 1 ? "picture shows" : "pictures show"} what this mood board is for. Keep the frame in that world: its subject, colours, materials, textures, setting and the people it is for. When the frame shows the subject itself, reproduce it exactly as it appears, label included; other frames can be the details, textures and moments around it.`
+          : "";
+      // A planned frame leads with its own brief, its pictures' roles and the
+      // no-text rule. What to keep out and the board's direction share what is
+      // left, in that order: the brief was already written from the direction.
+      if (context.frame) {
+        const lead = `One frame from a mood board: ${context.frame.brief}`;
+        let room = PLANNED_FRAME_ROOM - [lead, roles, NO_TEXT].filter(Boolean).join("\n\n").length;
+        const fit = (label: string, value: string) => {
+          if (!value || room - label.length - 4 < 40) return "";
+          const line = `${label}${clipText(value, room - label.length - 3)}.`;
+          room -= line.length + 2;
+          return line;
+        };
+        const avoid = fit("Avoid: ", text(values.avoid));
+        const direction = fit("The board's direction: ", text(values.theme));
+        return [lead, roles, direction, avoid, NO_TEXT].filter(Boolean).join("\n\n");
+      }
+      return [
+        `One frame from a mood board establishing this direction: ${text(values.theme)}.`,
+        roles,
+        context.pictures?.length ? "Keep the frame in the world these pictures set." : "",
+        "Make this frame a distinct facet of the direction: vary the scale, angle, texture or moment rather than restating the brief literally.",
+        text(values.avoid) ? `Avoid: ${text(values.avoid)}.` : "",
+        NO_TEXT,
+      ].filter(Boolean).join("\n\n");
+    },
   },
   {
     id: "creativecritique",

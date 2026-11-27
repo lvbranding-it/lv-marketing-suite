@@ -2,10 +2,18 @@ import type { CreativeNodeType } from "./types";
 
 /** Matches `VideoApproach` in the server's video-direction module. */
 export type VideoApproach = "ugc" | "storyboard" | "commercial";
-/** One shot from one picture; one clip per picture in order; several shots cut inside one clip. */
-export type ShotMode = "single" | "frames" | "multishot";
+/**
+ * One shot from one picture; one clip per picture in order; several shots cut
+ * inside one clip; one continuous clip that passes through every picture.
+ */
+export type ShotMode = "single" | "frames" | "multishot" | "keyframes";
 
 export const MAX_FRAMES = 8;
+/** A first frame, eight between and a last: the most pictures one clip passes through. */
+export const MAX_KEYFRAMES = 10;
+
+/** A clip through several pictures starts long enough to move between them: about 2 to 3 seconds each. */
+export const keyframeSeconds = (pictures: number) => (pictures <= 3 ? 8 : pictures <= 5 ? 10 : 15);
 export const MAX_CHARACTER_SHEETS = 3;
 
 export interface ApproachOption {

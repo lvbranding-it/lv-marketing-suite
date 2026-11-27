@@ -156,6 +156,25 @@ export function useGenerateCreative() {
   }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); queryClient.invalidateQueries({ queryKey: ["creative-assets", variables.projectId] }); } });
 }
 
+export interface PlanFramesRequest {
+  projectId: string; canvasId: string; orgId: string; idempotencyKey: string;
+  direction: string; avoid: string; count: number; aspect: string;
+  pictures: Array<{ title: string; role: string; notes: string }>;
+  /** The pictures, in order, shrunk for the planner (see visionImage). */
+  images: string[];
+  notes: Array<{ type: string; title: string; text: string }>;
+}
+
+/** Briefs each frame of a mood board from its pictures. A couple of cents; no picture is made. */
+export function usePlanFrames() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: async (request: PlanFramesRequest) => {
+    const { data, error } = await supabase.functions.invoke("creative-canvas-generate", { body: { action: "plan_frames", ...request } });
+    if (error) throw await creativeFunctionError(error); if (data?.error) throw new Error(data.error);
+    return data as { plan: { summary: string; frames: Array<{ title: string; brief: string; pictures: number[] }> }; costUsd?: number };
+  }, onSettled: (_data, _error, variables) => { queryClient.invalidateQueries({ queryKey: ["creative-generations", variables.canvasId] }); } });
+}
+
 export interface VideoCatalog {
   enabled: boolean;
   maxSeconds: number;
@@ -187,6 +206,8 @@ export interface AnimateRequest {
   shots?: AnimateShot[];
   /** Sheets held as characters by a model that can, in @Element order. */
   characters?: Array<{ assetId: string; name: string }>;
+  /** Pictures the clip passes through after `sourceAssetId`, in order; the last is where it ends. */
+  keyframeAssetIds?: string[];
   /** Where this clip falls in a storyboard. */
   sequence?: { id: string; step: number; total: number };
 }

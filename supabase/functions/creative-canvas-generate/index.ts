@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCreativeContext } from "../_shared/creative-canvas/context.ts";
 import { estimateCost, readCreativeCanvasConfig, requiredCapability, routeProvider } from "../_shared/creative-canvas/config.ts";
 import { createProvider } from "../_shared/creative-canvas/providers.ts";
+import { FRAME_PLAN_SYSTEM, framePlanPrompt, parseFramePlan, readFramePlanRequest, type FramePlanInput } from "../_shared/creative-canvas/frame-plan.ts";
 import type { CreativeRequest } from "../_shared/creative-canvas/types.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
@@ -62,6 +63,57 @@ serve(async (req) => {
     const config = readCreativeCanvasConfig((key) => Deno.env.get(key));
     if (rawBody?.action === "provider_status") {
       return json({ providers: Object.values(config.providers).map(({ id, enabled, capabilities, textModel, imageModel }) => ({ id, enabled, capabilities, textModel, imageModel })) });
+    }
+    // A mood board's frames, briefed one by one from its pictures before any of
+    // them is paid for. Lean on purpose: the brand panel rather than the whole
+    // client record, so a plan costs a couple of cents.
+    if (rawBody?.action === "plan_frames") {
+      if (!UUID.test(rawBody.projectId) || !UUID.test(rawBody.canvasId) || !UUID.test(rawBody.orgId)) return json({ error: "Invalid project scope" }, 400);
+      if (typeof rawBody.idempotencyKey !== "string" || rawBody.idempotencyKey.length < 8 || rawBody.idempotencyKey.length > 160) return json({ error: "Invalid idempotency key" }, 400);
+      const request = readFramePlanRequest(rawBody);
+      if (typeof request === "string") return json({ error: request }, 400);
+      const { data: canvas } = await db.from("creative_canvases").select("id").eq("id", rawBody.canvasId).eq("project_id", rawBody.projectId).eq("org_id", rawBody.orgId).maybeSingle();
+      if (!canvas) return json({ error: "Canvas not found" }, 404);
+      const asUser = createClient(supabaseUrl, serviceKey, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: canEdit } = await asUser.rpc("can_edit_creative_project", { target_project_id: rawBody.projectId });
+      if (canEdit !== true) return json({ error: "Forbidden" }, 403);
+      const { data: earlier } = await db.from("ai_generations").select("status, output_text").eq("user_id", auth.user.id).eq("idempotency_key", rawBody.idempotencyKey).maybeSingle();
+      if (earlier?.status === "completed" && earlier.output_text) return json({ plan: JSON.parse(earlier.output_text), replayed: true });
+      const minuteAgo = new Date(Date.now() - 60_000).toISOString();
+      const { count: recentCount } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).gte("created_at", minuteAgo);
+      if ((recentCount ?? 0) >= config.maxRequestsPerMinute) return json({ error: "Creative Canvas request limit reached. Try again in a minute.", code: "RATE_LIMITED" }, 429);
+      const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+      const { data: usage } = await db.from("ai_usage_ledger").select("estimated_cost_usd").eq("organization_id", rawBody.orgId).gte("created_at", monthStart.toISOString());
+      if ((usage ?? []).reduce((sum: number, row: any) => sum + Number(row.estimated_cost_usd ?? 0), 0) >= config.monthlyBudgetUsd) return json({ error: "Monthly Canvas AI soft budget reached", code: "BUDGET_REACHED" }, 402);
+      const providerConfig = routeProvider(config, "visual_critique");
+      const { data: brandRecord } = await db.from("brand_contexts").select("content").eq("project_id", rawBody.projectId).maybeSingle();
+      const brand = Object.fromEntries(Object.entries((brandRecord?.content ?? {}) as Record<string, unknown>).filter(([, value]) => typeof value === "string" && value.trim())) as Record<string, string>;
+      const input: FramePlanInput = { ...request.input, brand };
+      const prompt = framePlanPrompt(input);
+      const { data: generation, error: insertError } = await db.from("ai_generations").insert({
+        project_id: rawBody.projectId, canvas_id: rawBody.canvasId, org_id: rawBody.orgId, user_id: auth.user.id,
+        provider: providerConfig.id, model: providerConfig.textModel, operation: "plan_frames", status: "processing",
+        original_instruction: `Mood board plan · ${input.count} frame${input.count === 1 ? "" : "s"} · ${input.pictures.length} picture${input.pictures.length === 1 ? "" : "s"}`,
+        system_instructions: FRAME_PLAN_SYSTEM, enhanced_prompt: prompt,
+        normalized_request: { operation: "plan_frames", count: input.count, aspect: input.aspect, roles: input.pictures.map((picture) => picture.role) },
+        context_manifest: { pictures: input.pictures.length, notes: input.notes.map((note) => note.title), brandFields: Object.keys(brand) },
+        idempotency_key: rawBody.idempotencyKey,
+      }).select("id").single();
+      if (insertError) throw insertError;
+      generationId = generation.id;
+      const provider = createProvider(providerConfig.id, providerConfig, (key) => Deno.env.get(key));
+      const result = await provider.generateText({ system: FRAME_PLAN_SYSTEM, prompt, images: request.images, signal: AbortSignal.timeout(config.timeoutMs) });
+      const plan = parseFramePlan(result.outputText ?? "", input);
+      const cost = estimateCost(result.provider, "visual_critique", result.inputTokens, result.outputTokens);
+      await db.from("ai_generations").update({
+        status: "completed", output_text: JSON.stringify(plan), input_tokens: result.inputTokens ?? null, output_tokens: result.outputTokens ?? null,
+        estimated_cost_usd: cost, duration_ms: result.durationMs, provider_request_id: result.providerRequestId ?? null,
+      }).eq("id", generation.id);
+      await db.from("ai_usage_ledger").insert({ organization_id: rawBody.orgId, project_id: rawBody.projectId, user_id: auth.user.id, generation_id: generation.id, provider: result.provider, model: result.model, usage_type: "vision", quantity: 1, estimated_cost_usd: cost });
+      return json({ plan, costUsd: cost });
     }
     const body = validate(rawBody);
     const { data: canvas } = await db.from("creative_canvases").select("id, project_id, org_id").eq("id", body.canvasId).eq("project_id", body.projectId).eq("org_id", body.orgId).maybeSingle();

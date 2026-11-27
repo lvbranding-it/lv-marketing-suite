@@ -15,7 +15,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { estimateCost, readCreativeCanvasConfig, routeProvider } from "../_shared/creative-canvas/config.ts";
 import { createProvider } from "../_shared/creative-canvas/providers.ts";
-import { MAX_CHARACTERS, MAX_SHOTS, MAX_VIDEO_SECONDS, VIDEO_ASPECTS, estimateVideoCost, hasAudio, introduceCharacters, shotPrompt, videoCatalog, videoEndpoint, videoModel, videoRequestProblem, withCharacterElements, type VideoAspect, type VideoResolution, type VideoShot } from "../_shared/creative-canvas/video-models.ts";
+import { MAX_CHARACTERS, MAX_KEYFRAMES, MAX_SHOTS, MAX_VIDEO_SECONDS, VIDEO_ASPECTS, estimateVideoCost, hasAudio, introduceCharacters, shotPrompt, videoCatalog, videoEndpoint, videoModel, videoRequestProblem, withCharacterElements, type VideoAspect, type VideoResolution, type VideoShot } from "../_shared/creative-canvas/video-models.ts";
 import { APPROACH_GUIDES, DIRECTION_SYSTEM, MAX_FRAMES, VIDEO_APPROACHES, directionPrompt, parseDirection, type DirectionInput, type ShotMode, type VideoApproach } from "../_shared/creative-canvas/video-direction.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
@@ -212,7 +212,7 @@ const text = (value: unknown, max: number) => typeof value === "string" && value
 /** The browser sends each picture shrunk to about 1024 px as a data URL; the shot writer only reads them. */
 const IMAGE_DATA_URL = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 const MAX_DIRECTION_IMAGE = 2_000_000;
-const SHOT_MODES: ShotMode[] = ["single", "frames", "multishot"];
+const SHOT_MODES: ShotMode[] = ["single", "frames", "multishot", "keyframes"];
 
 /** What the shot writer was asked for, checked; or why it cannot be written. */
 function readDirectionRequest(body: any): string | { input: Omit<DirectionInput, "brand">; images: string[]; modelId: string } {
@@ -224,7 +224,8 @@ function readDirectionRequest(body: any): string | { input: Omit<DirectionInput,
   if (!model.durations.includes(durationSeconds)) return `${model.label} makes clips of ${model.durations.join(", ")} seconds here`;
   if (body.mode === "multishot" && !model.multiShot) return `${model.label} makes one shot per clip`;
   const frames: any[] = Array.isArray(body.frames) ? body.frames : [];
-  if (frames.length > MAX_FRAMES || frames.some((frame) => !text(frame?.title ?? "", 200) || !text(frame?.notes ?? "", 2000))) return `Choose 1 to ${MAX_FRAMES} pictures`;
+  const most = body.mode === "keyframes" ? MAX_KEYFRAMES : MAX_FRAMES;
+  if (frames.length > most || frames.some((frame) => !text(frame?.title ?? "", 200) || !text(frame?.notes ?? "", 2000))) return `Choose 1 to ${most} pictures`;
   const characters: any[] = Array.isArray(body.characters) ? body.characters : [];
   if (characters.length > MAX_CHARACTERS + 1 || characters.some((character) => !text(character?.name, 80) || !character.name.trim() || !text(character?.notes ?? "", 2000))) return "Name each character, up to four";
   const sheets = characters.filter((character) => character.hasSheet === true).length;
@@ -233,7 +234,10 @@ function readDirectionRequest(body: any): string | { input: Omit<DirectionInput,
   if (!frames.length) {
     if (!sheets) return `Choose 1 to ${MAX_FRAMES} pictures, or a character sheet`;
     if (!model.fromCharacters) return `${model.label} needs a picture to start from`;
-    if (body.mode === "frames") return "A storyboard needs at least two frames";
+    if (body.mode === "frames" || body.mode === "keyframes") return "A storyboard needs at least two frames";
+  } else if (body.mode === "keyframes") {
+    if (frames.length < 2) return "A clip through several pictures needs at least two";
+    if (frames.length > model.keyframes) return model.keyframes > 1 ? `${model.label} passes through up to ${model.keyframes} pictures in one clip` : `${model.label} starts a clip from one picture`;
   } else if (body.mode === "frames" ? frames.length < 2 : frames.length !== 1) return body.mode === "frames" ? "A storyboard needs at least two frames" : "Choose one picture";
   const notes: any[] = Array.isArray(body.notes) ? body.notes : [];
   if (notes.length > 12 || notes.some((note) => !text(note?.type, 40) || !text(note?.title ?? "", 200) || !text(note?.text, 3000))) return "Too many canvas notes";
@@ -245,7 +249,8 @@ function readDirectionRequest(body: any): string | { input: Omit<DirectionInput,
     input: {
       approach: body.approach, mode: body.mode, modelLabel: model.label,
       // Room left in a multi-shot shot for its spoken line, which is merged into it.
-      shotLimit: body.mode === "multishot" ? model.shotPromptLimit - 150 : 900,
+      // A clip through several pictures describes every move between them.
+      shotLimit: body.mode === "multishot" ? model.shotPromptLimit - 150 : body.mode === "keyframes" ? 1400 : 900,
       durationSeconds, audio: hasAudio(model, body.audio === true), language: body.language === "es" ? "es" : "en",
       frames: frames.map((frame) => ({ title: String(frame.title ?? ""), notes: String(frame.notes ?? "") })),
       characters: characters.map((character) => ({ name: character.name.trim(), notes: String(character.notes ?? ""), hasSheet: character.hasSheet === true })),
@@ -383,6 +388,11 @@ serve(async (req) => {
       return json({ error: `Choose up to ${MAX_CHARACTERS} characters` }, 400);
     }
     const characters: Array<{ assetId: string; name: string }> = model?.characterLock ? body.characters ?? [] : [];
+    // The pictures a clip passes through after the first, in order, the last being where it ends.
+    if (body.keyframeAssetIds != null && (!Array.isArray(body.keyframeAssetIds) || body.keyframeAssetIds.length > MAX_KEYFRAMES - 1 || body.keyframeAssetIds.some((id: unknown) => typeof id !== "string" || !UUID.test(id)))) {
+      return json({ error: `Choose up to ${MAX_KEYFRAMES} pictures for one clip` }, 400);
+    }
+    const keyframeIds: string[] = body.keyframeAssetIds ?? [];
     const names = characters.map((character) => character.name);
     const lineFor = (shot: any) => {
       if ((shot?.dialogue != null && !text(shot.dialogue, 500)) || (shot?.speaker != null && !text(shot.speaker, 80))) throw Object.assign(new Error("Keep each spoken line under 500 characters"), { status: 400 });
@@ -405,7 +415,7 @@ serve(async (req) => {
       else prompt = introduced[0];
     }
     // Stand-ins for the links, which are only made once the request is known to be sound.
-    const problem = videoRequestProblem(model, { imageUrl: fromPicture ? "" : undefined, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls: characters.map(() => "") });
+    const problem = videoRequestProblem(model, { imageUrl: fromPicture ? "" : undefined, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls: characters.map(() => ""), keyframeUrls: keyframeIds.map(() => "") });
     if (problem || !model) return json({ error: problem ?? "Choose a video model" }, 400);
     const endpoint = videoEndpoint(model, { characterUrls: characters.map(() => "") });
 
@@ -419,6 +429,11 @@ serve(async (req) => {
       ? await db.from("creative_assets").select("id, storage_path, mime_type").eq("project_id", body.projectId).is("deleted_at", null).in("id", sheetIds)
       : { data: [] as any[] };
     if ((sheets ?? []).length !== new Set(sheetIds).size || (sheets ?? []).some((sheet: any) => !String(sheet.mime_type).startsWith("image/"))) return json({ error: "A character sheet is no longer available" }, 404);
+    // The same picture may come round twice, a loop ending where it began, so it is looked up once.
+    const { data: keyframes } = keyframeIds.length
+      ? await db.from("creative_assets").select("id, storage_path, mime_type").eq("project_id", body.projectId).is("deleted_at", null).in("id", [...new Set(keyframeIds)])
+      : { data: [] as any[] };
+    if ((keyframes ?? []).length !== new Set(keyframeIds).size || (keyframes ?? []).some((frame: any) => !String(frame.mime_type).startsWith("image/"))) return json({ error: "A picture in the clip is no longer available" }, 404);
 
     // Clips only: the shot writer's requests must not use up the minute a storyboard needs.
     const { count: recentClips } = await db.from("ai_generations").select("id", { count: "exact", head: true }).eq("user_id", auth.user.id).eq("provider", "fal").gte("created_at", minuteAgo);
@@ -441,9 +456,9 @@ serve(async (req) => {
       provider: "fal", model: endpoint, operation: "generate_video", status: "queued",
       original_instruction: (shots ? body.shots.map((shot: any) => String(shot.shot).trim()).join(" / ") : String(body.shot).trim()).slice(0, 4000),
       enhanced_prompt: shots ? shots.map((shot, index) => `Shot ${index + 1} (${shot.durationSeconds}s): ${shot.prompt}`).join("\n\n") : prompt,
-      normalized_request: { operation: "generate_video", model: model.id, approach, durationSeconds, resolution, audio, shots: shots?.length ?? null, characters: names, sequence, sourceAssetId: source?.id ?? null, aspectRatio: aspectRatio ?? null },
+      normalized_request: { operation: "generate_video", model: model.id, approach, durationSeconds, resolution, audio, shots: shots?.length ?? null, characters: names, sequence, sourceAssetId: source?.id ?? null, keyframes: keyframeIds.length ? keyframeIds.length + 1 : null, aspectRatio: aspectRatio ?? null },
       // The clip is registered as made from the first of these: the picture, or the first sheet.
-      reference_asset_ids: [...(source ? [source.id] : []), ...sheetIds], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
+      reference_asset_ids: [...(source ? [source.id] : []), ...keyframeIds, ...sheetIds], estimated_cost_usd: estimateUsd, idempotency_key: body.idempotencyKey,
     }).select("id").single();
     if (insertError?.code === "23505") {
       const { data: replay } = await db.from("ai_generations").select(GENERATION_FIELDS).eq("user_id", auth.user.id).eq("idempotency_key", body.idempotencyKey).single();
@@ -461,10 +476,12 @@ serve(async (req) => {
     // In the characters' order, so @Element1 is the first character named.
     const sheetById = new Map<string, string>((sheets ?? []).map((sheet: any) => [sheet.id, sheet.storage_path]));
     const characterUrls = await Promise.all(sheetIds.map((id) => signedLink(sheetById.get(id)!)));
+    const keyframeById = new Map<string, string>((keyframes ?? []).map((frame: any) => [frame.id, frame.storage_path]));
+    const keyframeUrls = await Promise.all(keyframeIds.map((id) => signedLink(keyframeById.get(id)!)));
     const callback = `${supabaseUrl}/functions/v1/creative-canvas-video?webhook=${generation.id}.${await webhookSignature(serviceKey, generation.id)}`;
     const submitted = await falRequest(`${FAL_QUEUE}${endpoint}?fal_webhook=${encodeURIComponent(callback)}`, falKey, {
       method: "POST",
-      body: JSON.stringify(model.input({ imageUrl, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls })),
+      body: JSON.stringify(model.input({ imageUrl, aspectRatio, prompt, durationSeconds, resolution, audio, shots, characterUrls, keyframeUrls })),
       headers: { "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: FAL_KEEP_SECONDS }) },
     });
     if (!submitted.ok) {

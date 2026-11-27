@@ -48,6 +48,8 @@ describe("video model catalog", () => {
 
   it("gives the browser plain data, prices included", () => {
     const catalog = videoCatalog();
+    // How many pictures one clip can pass through reaches the dialog too.
+    expect(catalog.map((model) => [model.id, model.keyframes])).toEqual([["kling-4", 10], ["seedance-2.5", 1], ["kling-3-pro", 2]]);
     expect(JSON.parse(JSON.stringify(catalog))).toEqual(catalog);
     expect(catalog.find((model) => model.id === "kling-4")?.prices["720p"]).toEqual({ withAudio: 0.157, withoutAudio: 0.157 });
   });

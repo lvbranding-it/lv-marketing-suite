@@ -174,3 +174,50 @@ describe("providers look at pictures with the prompt", () => {
     expect(sent(fetcher).messages[0].content).toBe("p");
   });
 });
+
+/**
+ * Several pictures as one continuous clip: the first frame, up to eight in
+ * between in order, and the last. Kling 4.0 makes the motion between them.
+ */
+describe("one clip through several pictures", () => {
+  const kling4 = videoModel("kling-4")!;
+  const start = "https://example.test/1.png";
+  const keyframed = { imageUrl: start, prompt: "The camera glides from the tube to the tub", durationSeconds: 10, resolution: "1080p" as const, audio: true };
+
+  it("sends the pictures between as middle frames and the last as the end", () => {
+    const body = kling4.input({ ...keyframed, keyframeUrls: ["https://example.test/2.png", "https://example.test/3.png", "https://example.test/4.png"] });
+    expect(body).toMatchObject({ start_image_url: start, middle_image_urls: ["https://example.test/2.png", "https://example.test/3.png"], end_image_url: "https://example.test/4.png", prompt: keyframed.prompt, duration: 10 });
+    const pair = kling4.input({ ...keyframed, keyframeUrls: ["https://example.test/2.png"] });
+    expect(pair).toMatchObject({ end_image_url: "https://example.test/2.png" });
+    expect(pair).not.toHaveProperty("middle_image_urls");
+    expect(kling4.input(keyframed)).not.toHaveProperty("end_image_url");
+  });
+
+  it("keeps the keyframes when character sheets send the clip to reference-to-video", () => {
+    const request = { ...keyframed, keyframeUrls: ["https://example.test/2.png"], characterUrls: ["https://example.test/kaia.png"] };
+    expect(videoEndpoint(kling4, request)).toBe("kling/v4/reference-to-video");
+    expect(kling4.input(request)).toMatchObject({ start_image_url: start, end_image_url: "https://example.test/2.png", aspect_ratio: "auto", elements: [{ frontal_image_url: "https://example.test/kaia.png" }] });
+  });
+
+  it("gives Kling 3.0 Pro its end frame, and refuses what a model cannot hold", () => {
+    expect(videoModel("kling-3-pro")!.input({ ...keyframed, keyframeUrls: ["https://example.test/2.png"] })).toMatchObject({ end_image_url: "https://example.test/2.png" });
+    expect(videoRequestProblem(videoModel("kling-3-pro"), { ...keyframed, keyframeUrls: ["a", "b"] })).toBe("Kling 3.0 Pro passes through up to 2 pictures in one clip");
+    expect(videoRequestProblem(videoModel("seedance-2.5"), { ...keyframed, keyframeUrls: ["a"] })).toBe("Seedance 2.5 starts a clip from one picture");
+    expect(videoRequestProblem(kling4, { ...keyframed, keyframeUrls: Array(10).fill("a") })).toBe("Kling 4.0 passes through up to 10 pictures in one clip");
+    expect(videoRequestProblem(kling4, { ...keyframed, keyframeUrls: Array(9).fill("a") })).toBeNull();
+    expect(videoRequestProblem(kling4, { ...keyframed, imageUrl: undefined, characterUrls: ["k"], aspectRatio: "16:9", keyframeUrls: ["a"] })).toBe("Choose the picture the clip starts from");
+  });
+
+  it("asks the writer for one shot that moves through every picture in order", () => {
+    const input: DirectionInput = { ...base, approach: "commercial", mode: "keyframes", durationSeconds: 10, frames: [{ title: "Tube", notes: "" }, { title: "Sugar", notes: "" }, { title: "Bath", notes: "" }] };
+    const prompt = directionPrompt(input);
+    expect(prompt).toContain("ONE continuous shot of 10 seconds that starts on image 1, passes through image 2, and ends on image 3");
+    expect(prompt).toContain("about 5 seconds from one to the next");
+    expect(prompt).toContain('image 1: keyframe 1, the first frame "Tube"');
+    expect(prompt).toContain('image 3: keyframe 3, the last frame "Bath"');
+    expect(prompt).toContain('"shots" has exactly one item.');
+    const direction = parseDirection(JSON.stringify({ summary: "", shots: [{ prompt: "Push in on the tube, orbit to the sugar, pull back to the bath." }, { prompt: "extra" }] }), input);
+    expect(direction.shots).toHaveLength(1);
+    expect(direction.shots[0].durationSeconds).toBe(10);
+  });
+});

@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useDirectShots, useVideoModels } from "@/hooks/useCreativeCanvas";
 import { formatUsd, lowestPerSecond, videoEstimate, videoHasAudio } from "@/lib/creative-canvas/video";
-import { MAX_CHARACTER_SHEETS, VIDEO_APPROACHES, VIDEO_SHAPES, approachOption, evenShots, mergedShotLength, type AnimateCharacter, type AnimateNote, type ShotMode, type VideoApproach, type VideoShape } from "@/lib/creative-canvas/video-approaches";
+import { MAX_CHARACTER_SHEETS, MAX_FRAMES, VIDEO_APPROACHES, VIDEO_SHAPES, approachOption, evenShots, keyframeSeconds, mergedShotLength, type AnimateCharacter, type AnimateNote, type ShotMode, type VideoApproach, type VideoShape } from "@/lib/creative-canvas/video-approaches";
 import { visionImage } from "@/lib/creative-canvas/vision-image";
 
 export interface AnimateFrame { id: string; assetId: string; title: string; notes: string; imageUrl: string }
@@ -38,7 +38,7 @@ const blankShot = (durationSeconds: number): ShotDraft => ({ prompt: "", dialogu
 
 /** Shots reshaped for a mode, keeping what is written where it still fits. */
 function reshape(shots: ShotDraft[], mode: ShotMode, frames: number, durationSeconds: number): ShotDraft[] {
-  if (mode === "single") return [{ ...(shots[0] ?? blankShot(durationSeconds)), durationSeconds }];
+  if (mode === "single" || mode === "keyframes") return [{ ...(shots[0] ?? blankShot(durationSeconds)), durationSeconds }];
   if (mode === "frames") return Array.from({ length: frames }, (_, index) => ({ ...(shots[index] ?? blankShot(durationSeconds)), durationSeconds }));
   const count = Math.min(MAX_SHOTS, Math.max(2, shots.length));
   const lengths = evenShots(count, durationSeconds);
@@ -56,6 +56,9 @@ function reshape(shots: ShotDraft[], mode: ShotMode, frames: number, durationSec
  *
  * With no pictures, only character sheets, the clip starts from the
  * characters: a model that can builds the scene around them.
+ *
+ * Several frames become either one clip each, or one continuous clip that
+ * passes through them all in order, the model making the motion between.
  */
 export default function AnimateDialog({
   open, onOpenChange, projectId, orgId, canvasId, defaultLanguage, frames, characters, notes, brandReady, onSubmit,
@@ -80,6 +83,7 @@ export default function AnimateDialog({
   const [approach, setApproach] = useState<VideoApproach>("ugc");
   const [shape, setShape] = useState<VideoShape>("16:9");
   const [singleMode, setSingleMode] = useState<"single" | "multishot">("single");
+  const [severalMode, setSeveralMode] = useState<"keyframes" | "frames">("keyframes");
   const [modelId, setModelId] = useState("kling-4");
   const [durationSeconds, setDurationSeconds] = useState(10);
   const [resolution, setResolution] = useState("1080p");
@@ -99,10 +103,14 @@ export default function AnimateDialog({
   const writeToken = useRef(0);
   const pictures = useRef(new Map<string, Promise<string>>());
 
-  // Without a picture, only a model that can start from the characters.
-  const models = (catalog.data?.models ?? []).filter((item) => !fromCharacters || item.fromCharacters);
+  const allModels = catalog.data?.models ?? [];
+  const keyframeModels = allModels.filter((item) => (item.keyframes ?? 1) >= frames.length);
+  // Past eight frames, one clip through them is the only way to use them all.
+  const isKeyframes = several && (frames.length > MAX_FRAMES || (severalMode === "keyframes" && keyframeModels.length > 0));
+  // Without a picture, only a model that can start from the characters; through several, only one that holds them all.
+  const models = allModels.filter((item) => (!fromCharacters || item.fromCharacters) && (!isKeyframes || (item.keyframes ?? 1) >= frames.length));
   const model = models.find((item) => item.id === modelId) ?? models[0];
-  const mode: ShotMode = several ? "frames" : singleMode === "multishot" && model?.multiShot ? "multishot" : "single";
+  const mode: ShotMode = isKeyframes ? "keyframes" : several ? "frames" : singleMode === "multishot" && model?.multiShot ? "multishot" : "single";
   const withSound = model ? videoHasAudio(model, audio) : false;
   const sheets = characters.filter((character) => character.assetId && character.imageUrl).slice(0, MAX_CHARACTER_SHEETS);
   const sheetNames = sheets.map((character) => character.name).join(" and ");
@@ -115,7 +123,7 @@ export default function AnimateDialog({
     setApproach(id);
     setModelId(option.model);
     setSingleMode(option.singleMode);
-    setDurationSeconds(several ? option.frameSeconds : option.durationSeconds);
+    setDurationSeconds(several ? (isKeyframes ? keyframeSeconds(frames.length) : option.frameSeconds) : option.durationSeconds);
     setShape(option.shape);
     return option;
   };
@@ -128,11 +136,18 @@ export default function AnimateDialog({
     const seconds = several ? option.frameSeconds : option.durationSeconds;
     setResolution("1080p"); setAudio(true); setLanguage(defaultLanguage);
     setShots(reshape([], several ? "frames" : option.singleMode, frames.length, seconds));
-    setSummary(""); setEdited(false); setWrittenFor(null); setAutoTried(null);
+    setSummary(""); setEdited(false); setWrittenFor(null); setAutoTried(null); setSeveralMode("keyframes");
     setWriteError(null); setError(null); setProgress(null); setWriting(false); setDisclosed(false);
     writeToken.current += 1;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, framesKey]);
+
+  // One clip per frame and one clip through them all mean different lengths.
+  useEffect(() => {
+    if (!open || !several) return;
+    setDurationSeconds(isKeyframes ? keyframeSeconds(frames.length) : approachOption(approach).frameSeconds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isKeyframes, frames.length]);
 
   useEffect(() => { setShots((current) => reshape(current, mode, frames.length, durationSeconds)); }, [mode, durationSeconds, frames.length]);
 
@@ -207,10 +222,12 @@ export default function AnimateDialog({
   const blocker = useMemo(() => {
     if (catalog.isError && !catalog.data) return catalog.error instanceof Error ? catalog.error.message : "The video models could not be loaded.";
     if (catalog.data && !catalog.data.enabled) return "Video is not connected yet. Add the FAL_KEY secret to the Supabase project, then open this again.";
-    if (catalog.data && !models.length) return "Starting a clip from a character sheet needs the latest Canvas video function. Deploy creative-canvas-video, then open this again.";
+    if (catalog.data && !models.length) return isKeyframes
+      ? `One clip through ${frames.length} pictures needs the latest Canvas video function. Deploy creative-canvas-video, then open this again${frames.length > MAX_FRAMES ? `, or select up to ${MAX_FRAMES} frames for one clip each` : ""}.`
+      : "Starting a clip from a character sheet needs the latest Canvas video function. Deploy creative-canvas-video, then open this again.";
     if (overBudget && budget) return `${clips > 1 ? "These clips" : "This clip"} would pass this month's Canvas budget: ${formatUsd(committed)} of ${formatUsd(budget.softLimitUsd)} is already used or rendering.`;
     return null;
-  }, [budget, catalog.data, catalog.error, catalog.isError, clips, committed, models.length, overBudget]);
+  }, [budget, catalog.data, catalog.error, catalog.isError, clips, committed, frames.length, isKeyframes, models.length, overBudget]);
 
   const shotProblem = useMemo(() => {
     if (!model || writing) return null;
@@ -251,7 +268,7 @@ export default function AnimateDialog({
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] gap-5 overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? `Animate ${frames.length} frames` : fromCharacters ? `Make a clip with ${sheetNames || "this character"}` : "Animate this picture"}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Clapperboard size={17} className="text-primary" />{several ? (isKeyframes ? `One clip through ${frames.length} pictures` : `Animate ${frames.length} frames`) : fromCharacters ? `Make a clip with ${sheetNames || "this character"}` : "Animate this picture"}</DialogTitle>
           <DialogDescription>
             {fromCharacters
               ? `Pick an approach and the shot writer drafts the scene around ${sheets.length > 1 ? "the characters" : "the character"} from ${sheets.length > 1 ? "their sheets" : "the sheet"} and the cards connected to ${sheets.length > 1 ? "them" : "it"}. Review the shots, then generate; clips render in 2 to 6 minutes.`
@@ -284,7 +301,20 @@ export default function AnimateDialog({
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="text-sm font-semibold">Shots</h3>
                     {several
-                      ? <span className="text-xs text-muted-foreground">One clip per frame, in this order</span>
+                      ? keyframeModels.length > 0 || frames.length > MAX_FRAMES
+                        ? (
+                          <div role="radiogroup" aria-label="How the frames become video" className="flex rounded-md border p-0.5">
+                            {([["keyframes", "One clip through them"], ["frames", "One clip per frame"]] as const).map(([value, label]) => {
+                              const unavailable = value === "frames" ? frames.length > MAX_FRAMES : !keyframeModels.length;
+                              return (
+                                <button key={value} type="button" role="radio" aria-checked={(value === "keyframes") === isKeyframes} disabled={busy || unavailable} onClick={() => setSeveralMode(value)}
+                                  title={unavailable ? (value === "frames" ? `One clip per frame takes up to ${MAX_FRAMES} frames` : "No model here passes through this many pictures") : undefined}
+                                  className={cn("rounded px-2.5 py-1 text-xs transition disabled:opacity-60", (value === "keyframes") === isKeyframes ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{label}</button>
+                              );
+                            })}
+                          </div>
+                        )
+                        : <span className="text-xs text-muted-foreground">One clip per frame, in this order</span>
                       : model?.multiShot && (
                         <div role="radiogroup" aria-label="Shots in the clip" className="flex rounded-md border p-0.5">
                           {([["single", "One shot"], ["multishot", "Several in one clip"]] as const).map(([value, label]) => (
@@ -320,6 +350,11 @@ export default function AnimateDialog({
                         : `The writer describes ${sheetNames} from ${sheets.length === 1 ? "the sheet" : "their sheets"}.${lockingModels.length ? ` For a firmer lock on face and wardrobe, choose ${lockingModels.join(" or ")}.` : ""}`}
                   </p>
                 )}
+                {isKeyframes && model && (
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {model.label} moves through the {frames.length} pictures in this order, about {(durationSeconds / (frames.length - 1)).toFixed(1)} seconds from one to the next, as one continuous clip. Pictures that share a place and light flow best; set the order with Then arrows.
+                  </p>
+                )}
                 {summary && <p className="rounded-md bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">{summary}</p>}
                 {writeError && <p role="alert" className="flex items-start gap-1.5 text-[11px] text-destructive"><AlertTriangle size={13} className="mt-px shrink-0" />{writeError}{/[.!?]$/.test(writeError) ? "" : "."} You can also write the shots yourself.</p>}
 
@@ -328,9 +363,14 @@ export default function AnimateDialog({
                     <div key={index} className="space-y-2 rounded-lg border p-3">
                       <div className="flex items-center gap-2.5">
                         {mode === "frames" && frames[index] && <img src={frames[index].imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
-                        {mode !== "frames" && index === 0 && (frames[0]?.imageUrl ?? sheets[0]?.imageUrl) && <img src={frames[0]?.imageUrl ?? sheets[0]?.imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
+                        {mode === "keyframes" && index === 0 && (
+                          <span className="flex shrink-0 -space-x-1.5" aria-label={`${frames.length} pictures, in order`}>
+                            {frames.map((frame) => <img key={frame.id} src={frame.imageUrl} alt="" className="h-8 w-8 rounded border-2 border-background bg-muted object-cover" />)}
+                          </span>
+                        )}
+                        {mode !== "frames" && mode !== "keyframes" && index === 0 && (frames[0]?.imageUrl ?? sheets[0]?.imageUrl) && <img src={frames[0]?.imageUrl ?? sheets[0]?.imageUrl} alt="" className="h-9 w-9 shrink-0 rounded border bg-muted object-cover" />}
                         <p className="min-w-0 flex-1 truncate text-xs font-semibold">
-                          {shots.length > 1 ? `Shot ${index + 1}` : "The shot"}
+                          {shots.length > 1 ? `Shot ${index + 1}` : mode === "keyframes" ? "The clip" : "The shot"}
                           {mode === "frames" && frames[index]?.title ? <span className="font-normal text-muted-foreground"> · {frames[index].title}</span> : null}
                         </p>
                         {mode === "multishot" && (
@@ -343,7 +383,7 @@ export default function AnimateDialog({
                         )}
                       </div>
                       <Textarea aria-label={shots.length > 1 ? `Shot ${index + 1} direction` : "Shot direction"} value={shot.prompt} disabled={writing} className="min-h-[84px] text-xs leading-5"
-                        placeholder={writing ? "" : fromCharacters ? "Place, camera, action beat by beat, light, sound. Name the character." : "Camera, action beat by beat, light, sound. The picture already sets the look."}
+                        placeholder={writing ? "" : fromCharacters ? "Place, camera, action beat by beat, light, sound. Name the character." : mode === "keyframes" ? "How the camera and the subject move from each picture to the next, light, sound." : "Camera, action beat by beat, light, sound. The picture already sets the look."}
                         onChange={(event) => updateShot(index, { prompt: event.target.value })} />
                       {withSound && (
                         <div className="grid gap-2 sm:grid-cols-[150px_1fr]">
@@ -396,7 +436,7 @@ export default function AnimateDialog({
 
                 {model && (
                   <div className="space-y-2">
-                    <p className={settingLabel} id="animate-length">{mode === "multishot" ? "Clip length" : several ? "Each clip" : "Length"}</p>
+                    <p className={settingLabel} id="animate-length">{mode === "multishot" || mode === "keyframes" ? "Clip length" : several ? "Each clip" : "Length"}</p>
                     <div role="radiogroup" aria-labelledby="animate-length" className="grid grid-cols-4 gap-1">
                       {model.durations.map((seconds) => (
                         <Button key={seconds} type="button" size="sm" role="radio" aria-checked={seconds === durationSeconds} disabled={busy}

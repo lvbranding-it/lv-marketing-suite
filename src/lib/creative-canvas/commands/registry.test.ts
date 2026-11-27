@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { COMMANDS, liveCommands } from "./catalog";
 import {
-  buildCommandRequest, checkCommand, defaultValues, estimateCommandCost, findCommand,
-  parseSlash, searchCommands, MAX_COMMAND_REFERENCES, type CommandSelectionItem,
+  buildCommandRequest, checkCommand, commandPictures, defaultValues, estimateCommandCost, findCommand,
+  parseSlash, roleKey, searchCommands, MAX_COMMAND_REFERENCES, type CommandSelectionItem,
 } from "./registry";
 import { COMMAND_CATEGORIES } from "./types";
 
@@ -219,12 +219,80 @@ describe("buildCommandRequest", () => {
     const board = findCommand("moodboard")!;
     const values = { ...defaultValues(board), theme: "Quiet luxury, fresh and young" };
     const withPhoto = buildCommandRequest(board, values, [picture("product", "creative-canvas-edited.png")], context).instruction;
-    expect(withPhoto).toContain("The attached picture shows what this mood board is for");
-    expect(withPhoto).toContain("reproduce it exactly as it appears, label included");
+    expect(withPhoto).toContain("Image 1 is the product or subject: wherever it appears, reproduce it exactly, shape, colour and label included.");
+    expect(withPhoto).toContain("Keep the frame in the world these pictures set.");
     expect(withPhoto).not.toContain("different subject");
     expect(withPhoto).not.toContain("Brand:");
     const onItsOwn = buildCommandRequest(board, values, [], context).instruction;
     expect(onItsOwn).not.toContain("attached");
+  });
+
+  it("tells the model what each picture is for", () => {
+    const board = findCommand("moodboard")!;
+    const sheet: CommandSelectionItem = { ...picture("kaia", "Kaia sheet"), nodeType: "character" };
+    const selection = [picture("tube", "IMG_8613"), picture("bath", "Bathroom"), picture("ref", "Pinterest still"), sheet];
+    // Unchosen, a character sheet is a person and anything else the subject.
+    expect(commandPictures(board, {}, selection).map(({ role }) => role)).toEqual(["subject", "subject", "subject", "person"]);
+    const values = { ...defaultValues(board), theme: "Spa ritual", [roleKey("bath")]: "place", [roleKey("ref")]: "style" };
+    const instruction = buildCommandRequest(board, values, selection, context).instruction;
+    expect(instruction).toContain("Image 2 is the place");
+    expect(instruction).toContain("Image 3 is a style reference only: borrow its colours, light, texture and mood, never its subject or objects.");
+    expect(instruction).toContain("Image 4 is a person or character");
+    // Commands without roles are untouched.
+    expect(commandPictures(findCommand("relight")!, {}, selection)).toEqual([]);
+  });
+});
+
+/**
+ * Six frames of one mood board came back as six versions of one photograph:
+ * every frame had the same instruction and all the pictures. A plan gives each
+ * frame its own brief and only the pictures it needs.
+ */
+describe("a planned mood board", () => {
+  const board = findCommand("moodboard")!;
+  const selection = [picture("tube", "IMG_8613"), picture("bath", "Bathroom")];
+  const values = { ...defaultValues(board), theme: "Quiet luxury, warm stone and steam", count: 3, [roleKey("bath")]: "place" };
+  const plan = {
+    summary: "A spa ritual around the tube.",
+    frames: [
+      { title: "Hero", brief: "The tube upright on wet travertine, soft window light from the left.", assetIds: ["asset-tube", "asset-bath"] },
+      { title: "Texture", brief: "Macro of brown sugar crystals melting into cream.", assetIds: [] },
+      { title: "The room", brief: "Wide shot of the bathroom at dawn, steam over the tub.", assetIds: ["asset-bath"] },
+    ],
+  };
+
+  it("runs each frame from its own brief with only its pictures, numbered as they are sent", () => {
+    const request = buildCommandRequest(board, values, selection, context, { plan });
+    expect(request.frames).toHaveLength(3);
+    const [hero, texture, room] = request.frames!;
+    expect(hero.referenceAssetIds).toEqual(["asset-tube", "asset-bath"]);
+    expect(hero.instruction).toContain("One frame from a mood board: The tube upright on wet travertine");
+    expect(hero.instruction).toContain("Image 1 is the product or subject");
+    expect(hero.instruction).toContain("Image 2 is the place");
+    expect(texture.referenceAssetIds).toEqual([]);
+    expect(texture.instruction).not.toContain("Image 1");
+    // The room is the only picture this frame gets, so it is Image 1 here.
+    expect(room.referenceAssetIds).toEqual(["asset-bath"]);
+    expect(room.instruction).toContain("Image 1 is the place");
+    expect(room.instruction).toContain("The board's direction: Quiet luxury, warm stone and steam.");
+    expect(room.title).toBe("The room");
+  });
+
+  it("keeps a full frame inside what the image prompt gives an instruction", () => {
+    const four = [...selection, picture("ref", "Style"), picture("model", "Model")];
+    const longest = { summary: "", frames: Array.from({ length: 3 }, () => ({ title: "Frame", brief: "x".repeat(450), assetIds: four.map((item) => item.assetId!) })) };
+    const request = buildCommandRequest(board, { ...values, theme: "y".repeat(2000), avoid: "z".repeat(200) }, four, context, { plan: longest });
+    for (const frame of request.frames!) {
+      expect(frame.instruction.length).toBeLessThanOrEqual(1200);
+      expect(frame.instruction).toContain("Do not add text, watermarks, logos or captions");
+    }
+  });
+
+  it("refuses a plan made for another number of frames, or with an empty brief", () => {
+    expect(checkCommand(board, { ...values, count: 6 }, selection, { plan }).problems.join(" ")).toContain("The plan has 3 frames and the board 6");
+    const emptied = { ...plan, frames: plan.frames.map((frame, index) => (index === 1 ? { ...frame, brief: " " } : frame)) };
+    expect(checkCommand(board, values, selection, { plan: emptied }).problems).toContain("Frame 2 in the plan needs a brief.");
+    expect(buildCommandRequest(board, values, selection, context).frames).toBeUndefined();
   });
 });
 

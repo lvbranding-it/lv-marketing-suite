@@ -1,6 +1,7 @@
 import { COMMANDS, commandRuns } from "./catalog";
-import type { CommandContext, CommandDefinition, CommandSafety, CommandValues } from "./types";
+import type { CommandContext, CommandDefinition, CommandFramePlan, CommandSafety, CommandValues } from "./types";
 import type { CreativeAspect, CreativeNodeType, CreativeOperation } from "../types";
+import { pictureRole, type PictureRole } from "../../../../supabase/functions/_shared/creative-canvas/frame-plan.ts";
 
 /**
  * Looking a command up, deciding whether it may run, and turning a filled-in
@@ -21,6 +22,8 @@ export interface CommandSelectionItem {
   title: string;
   text: string;
   assetId?: string;
+  /** A signed link to the picture, for the panel's thumbnails and the frame planner. */
+  imageUrl?: string;
   includeInContext: boolean;
 }
 
@@ -31,6 +34,8 @@ export interface CommandRequest {
   aspect?: CreativeAspect;
   /** How many separate generations this run costs. */
   runs: number;
+  /** One per run when the runs were planned: each its own brief and only the pictures it needs. */
+  frames?: Array<{ title: string; instruction: string; referenceAssetIds: string[] }>;
   /** Recorded against every result so a piece can be traced back. */
   audit: { commandId: string; trigger: string; values: CommandValues };
 }
@@ -127,6 +132,32 @@ const CONSENT: Record<CommandSafety, ConsentRequirement | null> = {
 const sentPictures = (command: CommandDefinition, selection: CommandSelectionItem[]) =>
   selection.filter((item) => item.assetId && item.includeInContext !== false && (!command.selection?.types.length || command.selection.types.includes(item.nodeType)));
 
+/** Those pictures once each, up to the four a request carries, in the order they are sent. */
+function sentOnce(command: CommandDefinition, selection: CommandSelectionItem[]) {
+  const seen = new Set<string>();
+  return sentPictures(command, selection).filter((item) => {
+    if (seen.has(item.assetId!)) return false;
+    seen.add(item.assetId!);
+    return true;
+  }).slice(0, MAX_COMMAND_REFERENCES);
+}
+
+/** Where a picture's role is kept among the panel's values. */
+export const roleKey = (itemId: string) => `role:${itemId}`;
+
+/**
+ * The pictures a command with `pictureRoles` sends, each with its role: the one
+ * chosen in the panel, or a character sheet as a person and anything else as
+ * the subject.
+ */
+export function commandPictures(command: CommandDefinition, values: CommandValues, selection: CommandSelectionItem[]): Array<{ item: CommandSelectionItem; role: PictureRole }> {
+  if (!command.pictureRoles) return [];
+  return sentOnce(command, selection).map((item) => ({
+    item,
+    role: pictureRole(values[roleKey(item.id)] ?? (item.nodeType === "character" ? "person" : "subject")),
+  }));
+}
+
 export const consentRequirement = (command: CommandDefinition, selection: CommandSelectionItem[] = []): ConsentRequirement | null =>
   command.safety === "standard" && command.likenessFromSelection && sentPictures(command, selection).length
     ? CONSENT.person_likeness
@@ -151,7 +182,7 @@ export function checkCommand(
   command: CommandDefinition,
   values: CommandValues,
   selection: CommandSelectionItem[],
-  options: { permissionConfirmed?: boolean } = {},
+  options: { permissionConfirmed?: boolean; plan?: CommandFramePlan | null } = {},
 ): CommandReadiness {
   const problems: string[] = [];
 
@@ -195,12 +226,21 @@ export function checkCommand(
     }
   }
 
+  // A plan made for another number of frames would run some frames unbriefed
+  // or drop some briefs; neither is what was reviewed.
+  if (options.plan) {
+    const runs = commandRuns(command, values);
+    if (options.plan.frames.length !== runs) {
+      problems.push(`The plan has ${options.plan.frames.length} frame${options.plan.frames.length === 1 ? "" : "s"} and the board ${runs}. Plan again, or clear the plan.`);
+    }
+    const empty = options.plan.frames.findIndex((frame) => !frame.brief.trim());
+    if (empty >= 0) problems.push(`Frame ${empty + 1} in the plan needs a brief.`);
+  }
+
   const consent = consentRequirement(command, selection);
   if (consent && !options.permissionConfirmed) problems.push(consent.confirmation);
 
-  const referenceAssetIds = [...new Set(
-    usable.filter((item) => item.assetId && item.includeInContext !== false).map((item) => item.assetId!),
-  )].slice(0, MAX_COMMAND_REFERENCES);
+  const referenceAssetIds = sentOnce(command, selection).map((item) => item.assetId!);
 
   return { ok: problems.length === 0, problems, referenceAssetIds };
 }
@@ -217,23 +257,38 @@ export function buildCommandRequest(
   values: CommandValues,
   selection: CommandSelectionItem[],
   context: CommandContext,
-  options: { permissionConfirmed?: boolean } = {},
+  options: { permissionConfirmed?: boolean; plan?: CommandFramePlan | null } = {},
 ): CommandRequest {
   const readiness = checkCommand(command, values, selection, options);
   if (!readiness.ok) throw new Error(readiness.problems[0]);
-  if (!command.instruction) throw new Error(`${command.name} has no instruction to run.`);
+  const instruction = command.instruction;
+  if (!instruction) throw new Error(`${command.name} has no instruction to run.`);
 
   const aspectValue = values.aspect;
   const aspect = aspectValue === "square" || aspectValue === "portrait" || aspectValue === "landscape"
     ? aspectValue
     : undefined;
 
+  const pictures = commandPictures(command, values, selection);
+  const describe = (sent: typeof pictures) => (sent.length ? sent.map(({ item, role }) => ({ title: item.title, role })) : undefined);
+  // Each planned frame carries only the pictures it was given, numbered in the
+  // order they go out, so "Image 1" in its instruction is the first it gets.
+  const frames = options.plan?.frames.map((frame) => {
+    const chosen = pictures.filter(({ item }) => frame.assetIds.includes(item.assetId!));
+    return {
+      title: frame.title.trim() || "Frame",
+      instruction: instruction(values, { ...context, pictureCount: chosen.length, pictures: describe(chosen), frame: { title: frame.title, brief: frame.brief.trim() } }),
+      referenceAssetIds: chosen.map(({ item }) => item.assetId!),
+    };
+  });
+
   return {
     operation: command.resolveOperation?.(values) ?? command.operation,
-    instruction: command.instruction(values, { ...context, pictureCount: readiness.referenceAssetIds.length }),
+    instruction: instruction(values, { ...context, pictureCount: readiness.referenceAssetIds.length, pictures: describe(pictures) }),
     referenceAssetIds: readiness.referenceAssetIds,
     aspect,
     runs: commandRuns(command, values),
+    frames,
     audit: { commandId: command.id, trigger: command.trigger, values },
   };
 }

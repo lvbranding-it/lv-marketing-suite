@@ -1,4 +1,5 @@
 import type { CreativeAspect, CreativeNodeType, CreativeOperation, CreativeProvider } from "../types";
+import type { PictureRole } from "../../../../supabase/functions/_shared/creative-canvas/frame-plan.ts";
 
 /**
  * The LV Creative Command System™.
@@ -126,6 +127,16 @@ export interface CommandDefinition {
     title: (values: CommandValues) => string;
     body: (values: CommandValues) => string;
   };
+  /**
+   * Each selected picture gets a role in the panel (product, person, place,
+   * style), and the instruction tells the model what each one is for.
+   */
+  pictureRoles?: boolean;
+  /**
+   * A fan-out command whose runs can be briefed one by one before anything is
+   * spent: which inputs hold the direction the planner works from.
+   */
+  framePlan?: { directionKey: string; avoidKey?: string };
   /** Set on UGC commands; the palette and the panel both show it. */
   ugcMode?: UgcMode;
   /** A line that must travel with the result, e.g. a synthetic-content notice. */
@@ -153,6 +164,16 @@ export interface CommandContext {
   language?: string;
   /** How many selected pictures travel with the request. Set when the request is built. */
   pictureCount?: number;
+  /** The pictures sent, in order, with their roles, for a command with `pictureRoles`. */
+  pictures?: Array<{ title: string; role: PictureRole }>;
+  /** The planned frame this run makes, when the runs were planned one by one. */
+  frame?: { title: string; brief: string };
+}
+
+/** A frame plan as the panel edits it: the pictures are named by their assets. */
+export interface CommandFramePlan {
+  summary: string;
+  frames: Array<{ title: string; brief: string; assetIds: string[] }>;
 }
 
 export const ASPECT_INPUT: CommandInput = {

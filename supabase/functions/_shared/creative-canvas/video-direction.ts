@@ -8,8 +8,11 @@
 // back. No Deno or browser APIs, so it is tested directly.
 
 export type VideoApproach = "ugc" | "storyboard" | "commercial";
-/** One shot from one picture; one clip per picture in order; several shots cut inside one clip. */
-export type ShotMode = "single" | "frames" | "multishot";
+/**
+ * One shot from one picture; one clip per picture in order; several shots cut
+ * inside one clip; one continuous clip that passes through every picture.
+ */
+export type ShotMode = "single" | "frames" | "multishot" | "keyframes";
 
 export const VIDEO_APPROACHES: VideoApproach[] = ["ugc", "storyboard", "commercial"];
 export const MAX_FRAMES = 8;
@@ -103,6 +106,13 @@ export const DIRECTION_SYSTEM = [
 
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 
+/** What each picture is to the clip, as the writer is told it. */
+function pictureName(input: DirectionInput, index: number) {
+  if (input.mode === "frames") return `frame ${index + 1}`;
+  if (input.mode !== "keyframes") return "the starting picture";
+  return index === 0 ? "keyframe 1, the first frame" : index === input.frames.length - 1 ? `keyframe ${index + 1}, the last frame` : `keyframe ${index + 1}`;
+}
+
 /** The request the vision model reads; the pictures follow in the order named here. */
 export function directionPrompt(input: DirectionInput) {
   const guide = APPROACH_GUIDES[input.approach];
@@ -116,6 +126,11 @@ export function directionPrompt(input: DirectionInput) {
     : "has no starting picture: it is generated around the characters from their reference sheets, so set the scene, the framing and the light";
   if (input.mode === "multishot") {
     lines.push(`TASK: Plan ONE clip of ${input.durationSeconds} seconds that ${start}, and cuts between 2 and ${maxShotsFor(input.durationSeconds)} shots inside it. Shot durations are whole seconds of at least 2 and must add up to exactly ${input.durationSeconds}. Each shot continues from the one before.`);
+  } else if (input.mode === "keyframes") {
+    const last = input.frames.length;
+    const between = last > 3 ? `, passes through images 2 to ${last - 1} in this order,` : last === 3 ? ", passes through image 2," : "";
+    const gap = Math.round((input.durationSeconds / (last - 1)) * 10) / 10;
+    lines.push(`TASK: Write ONE continuous shot of ${input.durationSeconds} seconds that starts on image 1${between} and ends on image ${last}. The video model holds these pictures as keyframes and makes the motion between them, about ${gap} seconds from one to the next. Describe how the camera and the subject travel from each picture to the next (a push, an orbit, a pan, a reveal, a match on action), naming each picture's moment in order, so the clip plays as one move rather than a slideshow. Keep everything in the pictures as it is, and do not cut.`);
   } else if (input.mode === "frames") {
     lines.push(`TASK: Write one shot for each of the ${input.frames.length} frames, in order. Each frame becomes its own ${input.durationSeconds}-second clip that starts from that picture, and the clips play one after another as a single story: carry characters, wardrobe, props, light and screen direction from shot to shot.`);
   } else {
@@ -136,7 +151,7 @@ export function directionPrompt(input: DirectionInput) {
   }
 
   const pictures = [
-    ...input.frames.map((frame, index) => `image ${index + 1}: ${input.mode === "frames" ? `frame ${index + 1}` : "the starting picture"}${frame.title ? ` "${frame.title}"` : ""}${frame.notes.trim() ? ` (notes: ${clip(frame.notes.trim(), 400)})` : ""}`),
+    ...input.frames.map((frame, index) => `image ${index + 1}: ${pictureName(input, index)}${frame.title ? ` "${frame.title}"` : ""}${frame.notes.trim() ? ` (notes: ${clip(frame.notes.trim(), 400)})` : ""}`),
     ...input.characters.filter((character) => character.hasSheet).map((character, index) => `image ${input.frames.length + index + 1}: the reference sheet for ${character.name}`),
   ];
   lines.push(`IMAGES, in order:\n${pictures.map((line) => `- ${line}`).join("\n")}`);
@@ -144,7 +159,7 @@ export function directionPrompt(input: DirectionInput) {
   lines.push([
     "RETURN this JSON:",
     `{"summary": "one or two sentences on what you see and the idea of the clip", "shots": [{"prompt": "the shot direction", "dialogue": "the spoken line or null", "speaker": "who says it or null", "durationSeconds": ${input.mode === "multishot" ? "whole seconds" : input.durationSeconds}}]}`,
-    input.mode === "frames" ? `"shots" has exactly ${input.frames.length} items, one per frame, in order.` : input.mode === "single" ? '"shots" has exactly one item.' : "",
+    input.mode === "frames" ? `"shots" has exactly ${input.frames.length} items, one per frame, in order.` : input.mode === "single" || input.mode === "keyframes" ? '"shots" has exactly one item.' : "",
   ].filter(Boolean).join("\n"));
   return lines.join("\n\n");
 }
@@ -180,7 +195,7 @@ export function balanceDurations(requested: number[], total: number) {
 export function parseDirection(reply: string, input: DirectionInput): Direction {
   const parsed = extractJson(reply);
   const raw: any[] = Array.isArray(parsed?.shots) ? parsed.shots : [];
-  const expected = input.mode === "frames" ? input.frames.length : input.mode === "single" ? 1 : null;
+  const expected = input.mode === "frames" ? input.frames.length : input.mode === "single" || input.mode === "keyframes" ? 1 : null;
   if (!raw.length || (expected === null ? raw.length < 2 : raw.length < expected)) {
     throw Object.assign(new Error(`The shot writer returned ${raw.length} shot${raw.length === 1 ? "" : "s"}${expected ? ` for ${expected} frame${expected === 1 ? "" : "s"}` : ""}. Try again.`), { code: "DIRECTION_INCOMPLETE" });
   }

@@ -116,6 +116,8 @@ export interface VideoModelOption {
   characterLock: boolean;
   /** Can make a clip from character sheets alone, with no starting picture. */
   fromCharacters: boolean;
+  /** Pictures one clip can pass through, the first included. Absent from an older video function: treat as 1. */
+  keyframes?: number;
   promptLimit: number;
   shotPromptLimit: number;
   prices: Record<string, { withAudio: number; withoutAudio: number }>;
