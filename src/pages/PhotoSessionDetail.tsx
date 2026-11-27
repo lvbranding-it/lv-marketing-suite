@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   ChevronRight, Settings2, Camera, CheckCircle2,
   Send, Loader2, RotateCcw,
-  SearchX, FolderOpen,
+  SearchX, FolderOpen, CopyPlus, Archive,
 } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import {
@@ -28,6 +28,7 @@ import PhotoUploadZone from "@/components/photo-sessions/PhotoUploadZone";
 import SessionPhotoGrid from "@/components/photo-sessions/SessionPhotoGrid";
 import PhotoCommentPanel from "@/components/photo-sessions/PhotoCommentPanel";
 import EditSessionDialog from "@/components/photo-sessions/EditSessionDialog";
+import DuplicateSessionDialog from "@/components/photo-sessions/DuplicateSessionDialog";
 import SessionInvoicePanel from "@/components/photo-sessions/SessionInvoicePanel";
 import TopupInvoicePanel from "@/components/photo-sessions/TopupInvoicePanel";
 import DeliverableUploadZone from "@/components/photo-sessions/DeliverableUploadZone";
@@ -61,6 +62,7 @@ export default function PhotoSessionDetail() {
   const [activeTab, setActiveTab] = useState("photos");
   const [selectedPhoto, setSelectedPhoto] = useState<SessionPhoto | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
 
   const filteredPhotos =
     activeTab === "selected"
@@ -161,6 +163,11 @@ export default function PhotoSessionDetail() {
 
           <div className="flex items-center gap-2 shrink-0">
             <ShareLinkButton shareToken={session.share_token} />
+            <Button variant="outline" size="sm" disabled={photosLoading || !photos.length} onClick={() => setDuplicateOpen(true)}
+              title="A new session for this client from these photos, with its own link">
+              <CopyPlus size={14} className="mr-1.5" />
+              Duplicate
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               <Settings2 size={14} className="mr-1.5" />
               Settings
@@ -185,6 +192,20 @@ export default function PhotoSessionDetail() {
             <span><strong className="text-foreground">Selection round:</strong> {session.current_round} of {session.max_rounds}</span>
           )}
         </div>
+
+        {/* ── Archived: the way to another selection is a duplicate ── */}
+        {session.status === "archived" && photos.length > 0 && (
+          <div className="rounded-xl border bg-muted/40 p-3 flex flex-wrap items-center gap-3 text-sm">
+            <Archive size={18} className="text-muted-foreground shrink-0" />
+            <p className="flex-1 min-w-0 text-muted-foreground">
+              This session is archived. If the client wants more photos from this shoot, duplicate it: they get a new link to pick from, and this round stays as it is.
+            </p>
+            <Button size="sm" className="gap-1.5 shrink-0" onClick={() => setDuplicateOpen(true)}>
+              <CopyPlus size={14} />
+              Duplicate for More Photos
+            </Button>
+          </div>
+        )}
 
         {/* ── Client confirmed banner ── */}
         {session.finalized_at && (
@@ -376,6 +397,13 @@ export default function PhotoSessionDetail() {
         session={session}
         open={editOpen}
         onClose={() => setEditOpen(false)}
+      />
+
+      <DuplicateSessionDialog
+        session={session}
+        photos={photos}
+        open={duplicateOpen}
+        onClose={() => setDuplicateOpen(false)}
       />
     </AppShell>
   );

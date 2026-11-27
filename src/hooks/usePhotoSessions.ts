@@ -13,6 +13,7 @@ import type {
 import { splitName, type SessionClient } from "@/lib/photo-sessions/clients";
 import { CLIENT_QUERY_RETRY, isShareToken } from "@/lib/photo-sessions/retry";
 import { copyPath, makePhotoCopies, photoFiles, type PhotoCopy } from "@/lib/photo-sessions/previews";
+import { photosForDuplicate, removableFiles, type PhotoPick } from "@/lib/photo-sessions/duplicate";
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
@@ -387,6 +388,87 @@ export function useCreateSession() {
   });
 }
 
+type DuplicateSessionInput = {
+  source: PhotoSession;
+  name: string;
+  /** The photos not picked in the original, or all of them. */
+  photos: PhotoPick;
+  photo_limit: number;
+  extra_photo_price: number;
+  allow_zip_download: boolean;
+  invoice_type: "none" | "session" | "manual";
+  session_fee: number;
+};
+
+/**
+ * A new session for the same client from an earlier one's photos, so they can
+ * pick again after that round was archived. It has its own link, its own
+ * selection and invoices; the original is left exactly as it was. The photos
+ * share the original's files (see lib/photo-sessions/duplicate.ts).
+ */
+export function useDuplicateSession() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  return useMutation({
+    mutationFn: async (values: DuplicateSessionInput) => {
+      if (!user) throw new Error("Not authenticated");
+      const { source } = values;
+      const { data: sourcePhotos, error: photosError } = await supabase
+        .from("session_photos")
+        .select("storage_path, thumb_path, preview_path, file_name, file_size, mime_type, display_order, status")
+        .eq("session_id", source.id)
+        .order("display_order", { ascending: true })
+        .order("created_at", { ascending: true });
+      if (photosError) throw photosError;
+      const carried = photosForDuplicate(sourcePhotos ?? [], values.photos);
+      if (!carried.length) throw new Error("There are no photos left to pick in this session.");
+
+      const { data: inserted, error } = await supabase
+        .from("photo_sessions")
+        .insert({
+          org_id: source.org_id,
+          branch_id: source.branch_id,
+          created_by: user.id,
+          name: values.name.trim(),
+          contact_id: source.contact_id,
+          client_name: source.client_name,
+          client_email: source.client_email,
+          cc_emails: source.cc_emails ?? [],
+          photo_limit: values.photo_limit,
+          extra_photo_price: values.extra_photo_price,
+          allow_zip_download: values.allow_zip_download,
+          invoice_type: values.invoice_type,
+          session_fee: values.invoice_type === "session" ? values.session_fee : 0,
+          multi_round_enabled: source.multi_round_enabled,
+          max_rounds: source.max_rounds,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      const session = inserted as PhotoSession;
+
+      try {
+        for (let i = 0; i < carried.length; i += 500) {
+          const { error: insertError } = await supabase
+            .from("session_photos")
+            .insert(carried.slice(i, i + 500).map((photo) => ({ ...photo, session_id: session.id, org_id: source.org_id })));
+          if (insertError) throw insertError;
+        }
+      } catch (failure) {
+        // Only the new rows go: the files are the original's, so nothing is
+        // removed from storage.
+        await supabase.from("photo_sessions").delete().eq("id", session.id);
+        throw failure;
+      }
+      return { session, photoCount: carried.length };
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["photo-sessions"] });
+    },
+  });
+}
+
 export function useUpdateSession() {
   const queryClient = useQueryClient();
   const { org } = useOrg();
@@ -443,6 +525,27 @@ export function useArchiveSession() {
   });
 }
 
+/**
+ * Which of these photo files another photo still points at: a duplicated
+ * session shares its original's files. Asked in small batches so the list of
+ * paths fits in the request.
+ */
+async function photoFilesInUse(storagePaths: string[], except: { sessionId?: string; photoId?: string }) {
+  const inUse = new Set<string>();
+  const paths = [...new Set(storagePaths)];
+  for (let i = 0; i < paths.length; i += 50) {
+    let query = supabase.from("session_photos").select("storage_path").in("storage_path", paths.slice(i, i + 50));
+    if (except.sessionId) query = query.neq("session_id", except.sessionId);
+    if (except.photoId) query = query.neq("id", except.photoId);
+    const { data, error } = await query;
+    // Unsure means keep: a file left behind costs a little storage, a file
+    // removed under another session breaks that session's gallery.
+    if (error) throw error;
+    for (const row of data ?? []) inUse.add((row as { storage_path: string }).storage_path);
+  }
+  return inUse;
+}
+
 export function useDeleteSession() {
   const queryClient = useQueryClient();
 
@@ -450,11 +553,13 @@ export function useDeleteSession() {
     mutationFn: async (id: string) => {
       // The session's files go with it. Deleting the record used to leave every
       // photo and deliverable in storage, where nothing could reach them again.
+      // Files a duplicate of this session (or its original) still uses stay.
       const [{ data: photos }, { data: deliverables }] = await Promise.all([
         supabase.from("session_photos").select("storage_path").eq("session_id", id),
         supabase.from("session_deliverables").select("storage_path").eq("session_id", id),
       ]);
-      const photoPaths = (photos ?? []).flatMap((photo: { storage_path: string }) => photoFiles(photo.storage_path));
+      const storagePaths = (photos ?? []).map((photo: { storage_path: string }) => photo.storage_path);
+      const photoPaths = removableFiles(storagePaths, await photoFilesInUse(storagePaths, { sessionId: id }));
       const deliverablePaths = (deliverables ?? []).map((file: { storage_path: string }) => file.storage_path);
       for (let i = 0; i < photoPaths.length; i += 100) {
         await supabase.storage.from("session-photos").remove(photoPaths.slice(i, i + 100));
@@ -513,8 +618,10 @@ export function useDeletePhoto() {
       sessionId: string;
       storagePath: string;
     }) => {
-      // Remove from storage first: the original and its thumbnail and preview.
-      await supabase.storage.from("session-photos").remove(photoFiles(storagePath));
+      // Remove from storage first: the original and its thumbnail and preview,
+      // unless a duplicate session still shows the same photo.
+      const files = removableFiles([storagePath], await photoFilesInUse([storagePath], { photoId }));
+      if (files.length) await supabase.storage.from("session-photos").remove(files);
       // Then delete the DB row (cascade removes comments too)
       const { error } = await supabase
         .from("session_photos")
