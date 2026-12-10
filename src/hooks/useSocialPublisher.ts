@@ -119,7 +119,7 @@ type UploadedAsset = { path: string; url: string; file: File; position: number }
 // reach the screen as "Unable to save this post.", which said nothing.
 const SCHEDULE_REFUSALS: Record<string, string> = {
   POST_CHANGED: "This post changed since you opened the calendar. Refresh and try again.",
-  POST_NOT_MOVABLE: "This post can no longer be moved. Publishing may have started; refresh the calendar.",
+  POST_NOT_MOVABLE: "The publishing schedule is not ready to move. A channel may have started publishing, already been attempted, or have a missing or inactive publishing job. Refresh the calendar and check the post in Content.",
   INVALID_CALENDAR_DATE: "Choose a valid calendar date and timezone.",
   INVALID_CALENDAR_TIME: "That time does not exist on the selected day because of daylight saving. Choose another date or edit the time.",
   POST_VALIDATION_FAILED: "The post could not be scheduled. The time must be more than a minute away, and every destination must be switched on, connected, and have its media.",

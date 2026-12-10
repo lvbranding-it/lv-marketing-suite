@@ -7,8 +7,9 @@ const account = (platform: string) => ({ id: platform, org_id: orgId, platform, 
 const makePost = (id: string, status = "scheduled") => ({ id, title: id === "post1" ? "Winter tips" : "Client win", category: id === "post1" ? "educational" : "social_proof", workflow_status: status, scheduled_timezone: "America/Chicago", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-09T12:00:00Z", internal_notes: null,
   social_post_variants: ["facebook", "instagram"].map((platform) => ({ id: `${id}-${platform}`, platform, format: "text", caption: "Hello", scheduled_for_utc: "2026-12-16T03:30:00Z", publication_status: status, provider_post_id: status === "published" ? "published-id" : null, social_account_id: platform, social_accounts: account(platform), social_post_assets: [], social_publish_jobs: [{ id: platform, status: status === "published" ? "published" : "queued", attempt_count: 0 }] })) });
 
-async function setup(page: Page, failMove = false) {
+async function setup(page: Page, failMove = false, missingQueue = false) {
   const posts = [makePost("post1"), makePost("post2", "published")];
+  if (missingQueue) posts[0].social_post_variants.forEach((variant) => { variant.social_publish_jobs = []; });
   const calls: Record<string, unknown>[] = [];
   await page.clock.setFixedTime(new Date("2026-12-10T18:00:00Z"));
   await page.route(`${backend}/**`, async (route) => {
@@ -72,6 +73,7 @@ test("drag moves all channels, categories persist, and calendar uses workspace d
   await page.getByRole("tab", { name: "Calendar", exact: true }).click();
   await expect(page.locator('[data-calendar-day="2026-12-18"]').getByText("Community / Engagement", { exact: true })).toHaveCount(2);
   await expect(page.locator('[data-calendar-entry="post2-facebook"]')).toHaveAttribute("draggable", "false");
+  await page.locator('[data-calendar-entry="post1-facebook"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: "/private/tmp/lv-social-calendar-desktop.png", fullPage: true });
 });
 
@@ -81,6 +83,33 @@ test("failed move leaves the post on its original day", async ({ page }) => {
   await expect(page.getByText("Post was not moved", { exact: true })).toBeVisible();
   await expect(page.locator('[data-calendar-day="2026-12-15"] [data-calendar-entry="post1-facebook"]')).toBeVisible();
   await expect(page.locator('[data-calendar-day="2026-12-18"] [data-calendar-entry]')).toHaveCount(0);
+});
+
+test("scheduled posts with missing client queue details can request a move", async ({ page }) => {
+  const { calls } = await setup(page, false, true);
+  const entry = page.locator('[data-calendar-entry="post1-facebook"]');
+  await expect(entry).toHaveAttribute("draggable", "true");
+  await entry.dragTo(page.locator('[data-calendar-day="2026-12-18"]'));
+  await expect(page.locator('[data-calendar-day="2026-12-18"] [data-calendar-entry]')).toHaveCount(2);
+  expect(calls).toHaveLength(1);
+});
+
+test("server refusal is visible when client queue details are missing", async ({ page }) => {
+  const { calls } = await setup(page, true, true);
+  await page.getByRole("button", { name: "Post options: Winter tips (facebook)", exact: true }).click();
+  await page.getByLabel("Move to date", { exact: true }).fill("2026-12-22");
+  await page.getByRole("button", { name: "Move post", exact: true }).click();
+  await expect(page.getByText("Post was not moved", { exact: true })).toBeVisible();
+  await expect(page.getByText("The publishing schedule is not ready to move.", { exact: false })).toBeVisible();
+  expect(calls).toHaveLength(1);
+  await expect(page.locator('[data-calendar-day="2026-12-22"] [data-calendar-entry]')).toHaveCount(0);
+});
+
+test("a blocked published post explains why it cannot move", async ({ page }) => {
+  await setup(page);
+  await page.getByRole("button", { name: "Post options: Client win (facebook)", exact: true }).click();
+  await expect(page.getByText("A channel has already published this post. Duplicate it to schedule another copy.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Move post", exact: true })).toHaveCount(0);
 });
 
 test("mobile date picker moves posts without drag and category filter works", async ({ page }) => {

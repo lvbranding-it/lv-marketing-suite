@@ -14,9 +14,28 @@ import { categoryMeta, contentMix, socialDay, SOCIAL_CATEGORIES, type SocialCate
 import { cn } from "@/lib/utils";
 import { CategoryBadge, CategorySelect } from "./SocialCategorySelect";
 
-const canMove = (post: SocialPost, canManage: boolean) => canManage && post.workflow_status === "scheduled"
-  && post.social_post_variants.length > 0 && post.social_post_variants.every((variant) => !variant.provider_post_id && variant.publication_status === "scheduled"
-    && variant.social_publish_jobs?.length > 0 && variant.social_publish_jobs.every((job) => job.status === "queued" && job.attempt_count === 0));
+function moveBlockReason(post: SocialPost, canManage: boolean): string | null {
+  if (!canManage) return "Only managers and administrators can move posts.";
+  if (post.social_post_variants.some((variant) => variant.provider_post_id || variant.publication_status === "published")) return "A channel has already published this post. Duplicate it to schedule another copy.";
+  if (post.workflow_status !== "scheduled") return `This post is ${SOCIAL_STATUS_META[post.workflow_status as SocialWorkflowStatus]?.label.toLowerCase() ?? post.workflow_status}. Only scheduled posts can move.`;
+  if (!post.social_post_variants.length) return "This post has no destinations to move.";
+  const blocked = post.social_post_variants.find((variant) => variant.publication_status !== "scheduled");
+  if (blocked) return `${blocked.platform === "facebook" ? "Facebook" : "Instagram"} is ${SOCIAL_STATUS_META[blocked.publication_status as SocialWorkflowStatus]?.label.toLowerCase() ?? blocked.publication_status}. All channels must be scheduled to move together.`;
+  // The browser's queue snapshot may be incomplete or stale. The RPC locks and
+  // validates the current jobs atomically; let it return a visible refusal.
+  return null;
+}
+const canMove = (post: SocialPost, canManage: boolean) => moveBlockReason(post, canManage) === null;
+// Choose the higher-contrast text color for the existing category palette.
+function cardTextColor(hex: string) {
+  const channels = [1, 3, 5].map((offset) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  return luminance > 0.179 ? "#000000" : "#ffffff";
+}
+
 type Entry = { post: SocialPost; variant: SocialVariant };
 
 export default function EditorialCalendar({ posts, timezone, canManage, onEdit }: { posts: SocialPost[]; timezone: string; canManage: boolean; onEdit: (post: SocialPost) => void }) {
@@ -96,15 +115,15 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
                 const editable = canEditPost(post.workflow_status, post.social_post_variants.some((item) => item.provider_post_id), canManage);
                 const Icon = variant.platform === "facebook" ? Facebook : Instagram;
                 const status = SOCIAL_STATUS_META[variant.publication_status as SocialWorkflowStatus]?.label ?? variant.publication_status;
-                const content = <><p className="truncate font-medium">{post.title}</p><p className="mt-0.5 flex items-center gap-1 text-muted-foreground"><Icon aria-label={variant.platform} className="h-3 w-3 shrink-0" />{formatSocialDate(variant.scheduled_for_utc!, timezone, { month: undefined, day: undefined, hour: "numeric", minute: "2-digit" })}</p><p className="mt-1 truncate text-muted-foreground">{meta?.label ?? "Unassigned"}</p><p className="text-muted-foreground">{status}</p></>;
-                return <div key={variant.id} data-calendar-entry={variant.id} draggable={movable}
+                const content = <><p className={cn("truncate font-semibold", variant.publication_status === "canceled" && "line-through")}>{post.title}</p><p className="mt-0.5 flex items-center gap-1"><Icon aria-label={variant.platform} className="h-3 w-3 shrink-0" />{formatSocialDate(variant.scheduled_for_utc!, timezone, { month: undefined, day: undefined, hour: "numeric", minute: "2-digit" })}</p><p className="mt-1 truncate">{meta?.label ?? "Unassigned"}</p><p>{status}</p></>;
+                return <div key={variant.id} data-calendar-entry={variant.id} draggable={movable} title={moveBlockReason(post, canManage) ?? "Drag to another day to move all channels"}
                   onDragStart={(event) => { if (!movable) { event.preventDefault(); return; } event.dataTransfer.setData("text/plain", post.id); event.dataTransfer.effectAllowed = "move"; setDragging(entry); }}
                   onDragEnd={() => { setDragging(null); setOver(null); }}
-                  style={{ borderLeftColor: meta?.color ?? "#64748b" }}
-                  className={cn("relative rounded-md border border-l-[3px] bg-background text-[10px] shadow-sm", movable && "cursor-grab active:cursor-grabbing", dragging?.post.id === post.id && "opacity-50", variant.publication_status === "canceled" && "opacity-60")}>
-                  {editable ? <button type="button" className="w-full rounded p-2 pr-6 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={`Edit ${post.title}`} onClick={() => onEdit(post)}>{content}</button>
-                    : variant.provider_permalink ? <a draggable={false} className="block rounded p-2 pr-6 hover:bg-muted" href={postLink(variant.provider_permalink, variant.platform) ?? "#"} target="_blank" rel="noreferrer">{content}</a> : <div className="p-2 pr-6">{content}</div>}
-                  <button type="button" disabled={busy} aria-label={`Post options: ${post.title} (${variant.platform})`} onClick={() => organize(entry)} className="absolute right-0.5 top-0.5 rounded p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="h-4 w-4" /></button>
+                  style={{ backgroundColor: meta?.color ?? "#64748b", color: cardTextColor(meta?.color ?? "#64748b") }}
+                  className={cn("relative rounded-md border border-black/10 text-[11px] shadow-sm transition-shadow hover:shadow-md", movable && "cursor-grab active:cursor-grabbing", dragging?.post.id === post.id && "opacity-50")}>
+                  {editable ? <button type="button" className="w-full rounded bg-transparent p-2 pr-6 text-left text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current" title={`Edit ${post.title}`} onClick={() => onEdit(post)}>{content}</button>
+                    : variant.provider_permalink ? <a draggable={false} className="block rounded p-2 pr-6 text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current" href={postLink(variant.provider_permalink, variant.platform) ?? "#"} target="_blank" rel="noreferrer">{content}</a> : <div className="p-2 pr-6">{content}</div>}
+                  <button type="button" disabled={busy} aria-label={`Post options: ${post.title} (${variant.platform})`} onClick={() => organize(entry)} className="absolute right-0.5 top-0.5 rounded bg-transparent p-1 text-inherit hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"><MoreHorizontal className="h-4 w-4" /></button>
                 </div>;
               })}{items.length > 3 && <button type="button" onClick={() => setOpenDays((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} className="text-xs text-muted-foreground hover:text-foreground">{expanded ? "Show less" : `+${items.length - 3} more`}</button>}</div>
             </div>;
@@ -123,7 +142,7 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
     <Dialog open={!!organizing} onOpenChange={(open) => { if (!open && !busy) setOrganizing(null); }}><DialogContent><DialogHeader><DialogTitle>Organize post</DialogTitle><DialogDescription>{organizing?.post.title} · Category applies to all channels.</DialogDescription></DialogHeader>
       <CategorySelect value={category} onChange={setCategory} disabled={busy} /><Button onClick={saveCategory} disabled={busy || category === (organizing?.post.category ?? null)}>Save category</Button>
       {organizing && canMove(organizing.post, canManage) ? <div className="space-y-3 border-t pt-4"><Label htmlFor="move-post-date">Move to date</Label><Input id="move-post-date" type="date" value={targetDate} min={today} onChange={(event) => setTargetDate(event.target.value)} disabled={busy} /><p className="text-xs text-muted-foreground">All channels shift by the same number of days, preserving their times in {timezone}. Content and approval stay as they are.</p><Button variant="outline" onClick={() => void move(organizing, targetDate)} disabled={busy || !targetDate || targetDate === socialDay(organizing.variant.scheduled_for_utc!, timezone)}>Move post</Button></div>
-        : <p className="text-xs text-muted-foreground">Only managers can move scheduled posts that have not started publishing.</p>}
+        : organizing && <p className="text-xs text-muted-foreground">{moveBlockReason(organizing.post, canManage)}</p>}
     </DialogContent></Dialog>
   </div>;
 }
