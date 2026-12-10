@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  AlertCircle, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
+  AlertCircle, CalendarDays, Check, CheckCircle2, ChevronDown,
   CircleDot, Clock3, Copy, ExternalLink, Facebook, Instagram,
   LayoutGrid, Link2, ListFilter, Loader2, MoreHorizontal, Plus, RefreshCw,
   Pencil, RotateCcw, Send, Settings2, ShieldCheck, Sparkles, Trash2, X,
 } from "lucide-react";
-import { addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, startOfMonth, startOfWeek, subMonths } from "date-fns";
+import { format } from "date-fns";
 import AppShell from "@/components/layout/AppShell";
 import Header from "@/components/layout/Header";
 import { Badge } from "@/components/ui/badge";
@@ -37,13 +37,15 @@ import {
 } from "@/lib/socialPublisher";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
+import EditorialCalendar from "@/components/social/EditorialCalendar";
+import { CategorySelect, CategoryBadge } from "@/components/social/SocialCategorySelect";
 import SocialPostPreview from "@/components/social/SocialPostPreview";
 import ComposerMediaPicker from "@/components/social/ComposerMediaPicker";
 import { useMediaPreviews } from "@/hooks/useMediaPreviews";
 
 const TIMEZONE = "America/Chicago";
 const EMPTY_DRAFT: ComposerDraft = {
-  title: "", notes: "", accountIds: [], facebookCaption: "", instagramCaption: "",
+  category: null, title: "", notes: "", accountIds: [], facebookCaption: "", instagramCaption: "",
   facebookFormat: "image", instagramFormat: "image", linkUrl: "",
   scheduledLocal: defaultScheduleValue(), timezone: TIMEZONE, files: [],
 };
@@ -221,6 +223,7 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,.9fr)]">
           <div className="min-w-0 space-y-6 p-4 sm:p-6 lg:border-r">
             <div className="space-y-2"><Label htmlFor="social-title">Internal title</Label><Input id="social-title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="September brand story" /></div>
+            <CategorySelect value={draft.category ?? null} onChange={(category) => setDraft({ ...draft, category })} />
             <div className="space-y-2">
               <Label>Destinations</Label>
               {accounts.length ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{accounts.filter((account) => account.status === "active").map((account) => (
@@ -343,7 +346,7 @@ function PostCard({ post, canApprove, canSchedule, onAction, onDuplicate, onSche
   return (
     <Card className="group shadow-none transition hover:border-foreground/20 hover:shadow-sm">
       <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><StatusBadge status={post.workflow_status} /><span className="text-[11px] text-muted-foreground">Updated {format(new Date(post.updated_at), "MMM d")}</span></div><CardTitle className="mt-2 truncate text-base">{post.title}</CardTitle></div><Button variant="ghost" size="icon" onClick={onDuplicate} title="Duplicate"><Copy className="h-4 w-4" /></Button></div>
+        <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><StatusBadge status={post.workflow_status} /><CategoryBadge value={post.category} /><span className="text-[11px] text-muted-foreground">Updated {format(new Date(post.updated_at), "MMM d")}</span></div><CardTitle className="mt-2 truncate text-base">{post.title}</CardTitle></div><Button variant="ghost" size="icon" onClick={onDuplicate} title="Duplicate"><Copy className="h-4 w-4" /></Button></div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className={cn("grid gap-3", post.social_post_variants.length > 1 && "sm:grid-cols-2")}>{post.social_post_variants.map((variant) => <VariantPreview key={variant.id} variant={variant} compact />)}</div>
@@ -368,73 +371,6 @@ function PostCard({ post, canApprove, canSchedule, onAction, onDuplicate, onSche
       </CardContent>
     </Card>
   );
-}
-
-/**
- * One channel of a post on the calendar. An editable post opens in the
- * composer and a published one on Meta; the entries could not be clicked, so
- * changing a post meant finding it again in the Content tab.
- */
-function CalendarEntry({ post, variant, timezone, canManage, onEdit }: {
-  post: SocialPost; variant: SocialVariant; timezone: string; canManage: boolean; onEdit: (post: SocialPost) => void;
-}) {
-  const editable = canEditPost(post.workflow_status, post.social_post_variants.some((item) => item.provider_post_id), canManage);
-  const status = SOCIAL_STATUS_META[variant.publication_status as SocialWorkflowStatus];
-  // The cell already names the day, so the entry shows only the time.
-  const time = formatSocialDate(variant.scheduled_for_utc!, timezone, { month: undefined, day: undefined, hour: "numeric", minute: "2-digit" });
-  const base = cn(
-    "block w-full rounded border-l-2 bg-muted px-2 py-1 text-left text-[10px]",
-    variant.platform === "facebook" ? "border-l-blue-500" : "border-l-pink-500",
-    variant.publication_status === "canceled" && "opacity-60",
-  );
-  const body = (
-    <>
-      <p className={cn("truncate font-medium", variant.publication_status === "canceled" && "line-through")}>{post.title}</p>
-      <p className="flex items-center gap-1 truncate text-muted-foreground">
-        <PlatformIcon platform={variant.platform} className="h-2.5 w-2.5 shrink-0" />
-        {time}
-        {variant.publication_status !== "scheduled" && status && <span>· {status.label}</span>}
-      </p>
-    </>
-  );
-  if (editable) {
-    return (
-      <button type="button" onClick={() => onEdit(post)} title={`Edit "${post.title}"`} className={cn(base, "transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
-        {body}
-      </button>
-    );
-  }
-  if (variant.provider_permalink) {
-    return (
-      <a href={postLink(variant.provider_permalink, variant.platform) ?? "#"} target="_blank" rel="noreferrer" title={`Open on ${variant.platform === "facebook" ? "Facebook" : "Instagram"}`} className={cn(base, "transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>
-        {body}
-      </a>
-    );
-  }
-  return <div className={base} title={`${status?.label ?? "This post"}: it cannot be edited now`}>{body}</div>;
-}
-
-function EditorialCalendar({ posts, timezone, canManage, onEdit }: { posts: SocialPost[]; timezone: string; canManage: boolean; onEdit: (post: SocialPost) => void }) {
-  const [month, setMonth] = useState(startOfMonth(new Date()));
-  // Days showing every entry instead of the first three.
-  const [openDays, setOpenDays] = useState<Set<string>>(() => new Set());
-  const days = useMemo(() => {
-    const start = startOfWeek(startOfMonth(month)); const end = endOfWeek(endOfMonth(month)); const result: Date[] = [];
-    for (let day = start; day <= end; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) result.push(day);
-    return result;
-  }, [month]);
-  const scheduled = posts.flatMap((post) => post.social_post_variants.filter((variant) => variant.scheduled_for_utc).map((variant) => ({ post, variant, date: new Date(variant.scheduled_for_utc!) })));
-  const toggleDay = (key: string) => setOpenDays((current) => {
-    const next = new Set(current);
-    if (next.has(key)) next.delete(key); else next.add(key);
-    return next;
-  });
-  return <Card className="shadow-none"><CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle className="text-base">{format(month, "MMMM yyyy")}</CardTitle><p className="mt-1 text-xs text-muted-foreground">Publishing times shown in {timezone}. Click a post to edit it.</p></div><div className="flex gap-1"><Button size="icon" variant="outline" onClick={() => setMonth(subMonths(month, 1))}><ChevronLeft className="h-4 w-4" /></Button><Button size="sm" variant="outline" onClick={() => setMonth(startOfMonth(new Date()))}>Today</Button><Button size="icon" variant="outline" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="h-4 w-4" /></Button></div></CardHeader><CardContent><div className="grid grid-cols-7 border-l border-t">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <div key={label} className="border-b border-r bg-muted/40 p-2 text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</div>)}{days.map((day) => {
-    const key = day.toISOString();
-    const items = scheduled.filter((item) => isSameDay(item.date, day)).sort((a, b) => a.date.getTime() - b.date.getTime());
-    const showAll = openDays.has(key);
-    return <div key={key} className={cn("min-h-28 min-w-0 border-b border-r p-2", !isSameMonth(day, month) && "bg-muted/20 text-muted-foreground")}><div className={cn("mb-2 grid h-6 w-6 place-items-center rounded-full text-xs", isSameDay(day, new Date()) && "bg-primary font-semibold text-primary-foreground")}>{format(day, "d")}</div><div className="space-y-1">{(showAll ? items : items.slice(0, 3)).map(({ post, variant }) => <CalendarEntry key={variant.id} post={post} variant={variant} timezone={timezone} canManage={canManage} onEdit={onEdit} />)}{items.length > 3 && <button type="button" onClick={() => toggleDay(key)} className="text-[10px] font-medium text-muted-foreground hover:text-foreground">{showAll ? "Show less" : `+${items.length - 3} more`}</button>}</div></div>;
-  })}</div></CardContent></Card>;
 }
 
 const byAccountName = (a: SocialAccount, b: SocialAccount) =>

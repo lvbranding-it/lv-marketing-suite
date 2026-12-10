@@ -4,6 +4,8 @@ import { useOrg } from "@/hooks/useOrg";
 import { defaultScheduleValue, utcToZonedLocal, zonedDateTimeToUtc, type SocialPlatform } from "@/lib/socialPublisher";
 import { instagramImage } from "@/lib/socialMedia";
 
+import type { SocialCategory } from "@/lib/socialCategories";
+
 const db = supabase as any;
 
 export interface SocialAccount {
@@ -54,6 +56,7 @@ export interface SocialVariant {
 }
 
 export interface SocialPost {
+  category?: SocialCategory | null;
   id: string;
   title: string;
   internal_notes: string | null;
@@ -65,6 +68,7 @@ export interface SocialPost {
 }
 
 export interface ComposerDraft {
+  category?: SocialCategory | null;
   title: string;
   notes: string;
   accountIds: string[];
@@ -114,6 +118,10 @@ type UploadedAsset = { path: string; url: string; file: File; position: number }
 // The database's reasons for refusing to schedule, in words. A refusal used to
 // reach the screen as "Unable to save this post.", which said nothing.
 const SCHEDULE_REFUSALS: Record<string, string> = {
+  POST_CHANGED: "This post changed since you opened the calendar. Refresh and try again.",
+  POST_NOT_MOVABLE: "This post can no longer be moved. Publishing may have started; refresh the calendar.",
+  INVALID_CALENDAR_DATE: "Choose a valid calendar date and timezone.",
+  INVALID_CALENDAR_TIME: "That time does not exist on the selected day because of daylight saving. Choose another date or edit the time.",
   POST_VALIDATION_FAILED: "The post could not be scheduled. The time must be more than a minute away, and every destination must be switched on, connected, and have its media.",
   APPROVAL_REQUIRED: "This workspace needs approval before scheduling. Save the draft and submit it for review.",
   POST_NOT_SCHEDULABLE: "This post is already scheduled or published.",
@@ -164,6 +172,7 @@ export function draftFromPost(post: SocialPost, fallbackTimezone: string): Compo
   const timezone = post.scheduled_timezone || fallbackTimezone;
   const scheduled = post.social_post_variants.map((variant) => variant.scheduled_for_utc).find(Boolean);
   return {
+    category: post.category ?? null,
     title: post.title,
     notes: post.internal_notes ?? "",
     accountIds: post.social_post_variants.map((variant) => variant.social_account_id),
@@ -212,7 +221,7 @@ export function useCreateSocialPost() {
   return useMutation({
     mutationFn: async ({ draft, schedule, postId }: { draft: ComposerDraft; schedule: boolean; postId?: string }) => {
       if (!org) throw new Error("Workspace unavailable");
-      const fields = { title: draft.title.trim(), internal_notes: draft.notes.trim() || null, scheduled_timezone: draft.timezone };
+      const fields = { category: draft.category ?? null, title: draft.title.trim(), internal_notes: draft.notes.trim() || null, scheduled_timezone: draft.timezone };
 
       let post: { id: string };
       let previousVariantIds: string[] = [];
@@ -345,7 +354,7 @@ export function useSocialAction() {
         if (!org) throw new Error("Workspace unavailable");
         const { data: copy, error } = await db.from("social_posts").insert({
           org_id: org.id, title: `${post.title} (Copy)`, internal_notes: post.internal_notes,
-          scheduled_timezone: post.scheduled_timezone, workflow_status: "draft",
+          category: post.category ?? null, scheduled_timezone: post.scheduled_timezone, workflow_status: "draft",
         }).select("id").single();
         if (error) throw error;
         const variants = post.social_post_variants.map((variant) => ({
@@ -398,4 +407,28 @@ export function useSocialAction() {
       }, onSuccess: refresh,
     }),
   };
+}
+
+/** Calendar changes never reopen content or invalidate its approval. */
+export function useSocialCalendarActions() {
+  const { org } = useOrg();
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["social-publisher", org?.id] });
+  const category = useMutation({
+    mutationFn: async ({ postId, category }: { postId: string; category: SocialCategory | null }) => {
+      if (!org) throw new Error("Workspace unavailable");
+      const { error } = await db.from("social_posts").update({ category }).eq("id", postId).eq("org_id", org.id).select("id").single();
+      if (error) throw saveError(error);
+    }, onSuccess: refresh,
+  });
+  const move = useMutation({
+    mutationFn: async ({ post, variantId, date, timezone }: { post: SocialPost; variantId: string; date: string; timezone: string }) => {
+      const { error } = await db.rpc("social_reschedule_post", {
+        p_post_id: post.id, p_anchor_variant_id: variantId, p_target_date: date,
+        p_timezone: timezone, p_expected_updated_at: post.updated_at,
+      });
+      if (error) throw saveError(error);
+    }, onSettled: refresh,
+  });
+  return { category, move };
 }

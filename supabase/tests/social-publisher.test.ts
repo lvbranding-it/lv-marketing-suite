@@ -19,6 +19,7 @@ const scalar = async (sql: string, args: unknown[] = []) =>
 
 beforeAll(async () => {
   db = new PGlite();
+  await db.exec("set timezone = 'UTC'");
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -49,6 +50,7 @@ beforeAll(async () => {
   // Storage and pg_cron are Supabase-hosted extensions. The complete relational
   // schema and all workflow functions are exercised in portable Postgres here.
   await db.exec(migration.slice(0, migration.indexOf("insert into storage.buckets")));
+  await db.exec(readFileSync(new URL("../migrations/20261210175136_social_calendar_categories.sql", import.meta.url), "utf8"));
 }, 30_000);
 
 afterAll(async () => db?.close());
@@ -136,5 +138,100 @@ describe("social publisher database boundary", () => {
     await db.query("select social_transition_post($1,'approve')", [post]);
     expect(await scalar("select social_schedule_post($1)", [post])).toBe(1);
     expect(variant).toEqual(expect.any(String));
+  });
+});
+
+
+async function scheduledPost(at = "2030-03-08T15:00:00Z") {
+  const account = await seedAccount();
+  await as(admin);
+  const post = await scalar("insert into social_posts(org_id,title,category) values($1,'Calendar post','educational') returning id", [org]) as string;
+  const variant = await scalar(`insert into social_post_variants(org_id,social_post_id,social_account_id,platform,format,caption,scheduled_for_utc)
+    values($1,$2,$3,'facebook','text','Hello',$4) returning id`, [org, post, account, at]) as string;
+  await db.query("select social_schedule_post($1)", [post]);
+  const updated = await scalar("select updated_at::text from social_posts where id=$1", [post]);
+  return { post, variant, updated };
+}
+const movePost = (p: Awaited<ReturnType<typeof scheduledPost>>, date: string, updated = p.updated) =>
+  db.query("select social_reschedule_post($1,$2,$3,'America/Chicago',$4)", [p.post, p.variant, date, updated]);
+
+describe("calendar persistence and atomic rescheduling", () => {
+  it("keeps local time across DST and replaces the queued job", async () => {
+    const p = await scheduledPost(); // March 8: 9 AM CST; March 12: 9 AM CDT.
+    const oldJob = await scalar("select id from social_publish_jobs where post_variant_id=$1", [p.variant]);
+    await movePost(p, "2030-03-12");
+    expect(await scalar("select scheduled_for_utc::text from social_post_variants where id=$1", [p.variant])).toBe("2030-03-12 14:00:00+00");
+    expect(await scalar("select scheduled_for_utc::text from social_publish_jobs where post_variant_id=$1", [p.variant])).toBe("2030-03-12 14:00:00+00");
+    expect(await scalar("select count(*) from social_publish_jobs where id=$1", [oldJob])).toBe(0);
+    expect(await scalar("select category from social_posts where id=$1", [p.post])).toBe("educational");
+    expect(await scalar("select count(*) from social_activity_log where entity_id=$1 and action='rescheduled'", [p.post])).toBe(1);
+  });
+  it("shifts every channel together while preserving different local times", async () => {
+    const facebook = await seedAccount(org, "facebook");
+    const instagram = await seedAccount(org, "instagram");
+    await as(admin);
+    const post = await scalar("insert into social_posts(org_id,title) values($1,'Both channels') returning id", [org]) as string;
+    const rows = (await db.query<{ id: string }>(`insert into social_post_variants(org_id,social_post_id,social_account_id,platform,format,caption,scheduled_for_utc)
+      values($1,$2,$3,'facebook','image','FB','2030-03-08T15:00:00Z'),
+            ($1,$2,$4,'instagram','image','IG','2030-03-08T17:00:00Z') returning id`, [org, post, facebook, instagram])).rows;
+    for (const row of rows) await db.query("insert into social_post_assets(org_id,post_variant_id,public_url,media_type) values($1,$2,'https://example.test/a.jpg','image')", [org, row.id]);
+    await db.query("select social_schedule_post($1)", [post]);
+    const updated = await scalar("select updated_at::text from social_posts where id=$1", [post]);
+    await movePost({ post, variant: rows[0].id, updated }, "2030-03-12");
+    const dates = (await db.query<{ at: string }>("select scheduled_for_utc::text as at from social_post_variants where social_post_id=$1 order by scheduled_for_utc", [post])).rows;
+    expect(dates.map((row) => row.at)).toEqual(["2030-03-12 14:00:00+00", "2030-03-12 16:00:00+00"]);
+    expect(await scalar("select count(*) from social_publish_jobs j join social_post_variants v on v.id=j.post_variant_id where v.social_post_id=$1 and j.scheduled_for_utc=v.scheduled_for_utc", [post])).toBe(2);
+  });
+
+  it("preserves approval when moving approved content already in the queue", async () => {
+    const p = await scheduledPost();
+    await db.query("insert into social_publisher_settings(org_id,approval_required) values($1,true)", [org]);
+    await movePost(p, "2030-03-12");
+    expect(await scalar("select workflow_status from social_posts where id=$1", [p.post])).toBe("scheduled");
+  });
+  it("rolls back the original dates and jobs on an invalid past date", async () => {
+    const p = await scheduledPost();
+    const before = (await db.query("select * from social_publish_jobs where post_variant_id=$1", [p.variant])).rows;
+    await expect(movePost(p, "2020-01-01")).rejects.toThrow(/POST_VALIDATION_FAILED/);
+    expect((await db.query("select * from social_publish_jobs where post_variant_id=$1", [p.variant])).rows).toEqual(before);
+    expect(await scalar("select scheduled_for_utc::text from social_post_variants where id=$1", [p.variant])).toBe("2030-03-08 15:00:00+00");
+    expect(await scalar("select workflow_status from social_posts where id=$1", [p.post])).toBe("scheduled");
+  });
+  it("rejects outsiders, ordinary members, anonymous callers, and stale edits", async () => {
+    const p = await scheduledPost();
+    await as(outsider);
+    await expect(movePost(p, "2030-03-12")).rejects.toThrow(/NOT_AUTHORIZED/);
+    await as("", "anon");
+    await expect(movePost(p, "2030-03-12")).rejects.toMatchObject({ code: "42501" });
+    await db.exec("reset role");
+    await db.query("update team_members set role='member' where user_id=$1", [admin]);
+    await as(admin);
+    await expect(movePost(p, "2030-03-12")).rejects.toThrow(/NOT_AUTHORIZED/);
+    await db.exec("reset role");
+    await db.query("update team_members set role='owner' where user_id=$1", [admin]);
+    await as(admin);
+    await expect(movePost(p, "2030-03-12", "2000-01-01T00:00:00Z")).rejects.toThrow(/POST_CHANGED/);
+  });
+  it("rejects a job claimed by the publisher without changing it", async () => {
+    const p = await scheduledPost();
+    await as("", "service_role");
+    await db.query("update social_publish_jobs set status='processing',attempt_count=1 where post_variant_id=$1", [p.variant]);
+    await as(admin);
+    await expect(movePost(p, "2030-03-12")).rejects.toThrow(/POST_NOT_MOVABLE/);
+    expect(await scalar("select status from social_publish_jobs where post_variant_id=$1", [p.variant])).toBe("processing");
+  });
+  it("rejects a nonexistent spring-forward clock time", async () => {
+    const p = await scheduledPost("2030-03-08T08:30:00Z");
+    await expect(movePost(p, "2030-03-10")).rejects.toThrow(/INVALID_CALENDAR_TIME/);
+  });
+  it("saves categories without changing schedule and protects tenant rows", async () => {
+    const p = await scheduledPost();
+    await db.query("update social_posts set category='community' where id=$1", [p.post]);
+    expect(await scalar("select workflow_status from social_posts where id=$1", [p.post])).toBe("scheduled");
+    await expect(db.query("update social_posts set category='invalid' where id=$1", [p.post])).rejects.toMatchObject({ code: "23514" });
+    await as(outsider);
+    expect((await db.query("update social_posts set category='promotional' where id=$1 returning id", [p.post])).rows).toHaveLength(0);
+    await as(admin);
+    expect(await scalar("select category from social_posts where id=$1", [p.post])).toBe("community");
   });
 });

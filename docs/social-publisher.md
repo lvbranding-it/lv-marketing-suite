@@ -116,3 +116,33 @@ the service role key; none had been added, so it never installed the task.)
 Facebook scheduling is executed by the same durable worker as Instagram. This
 keeps the product's behavior consistent and makes per-channel recovery visible,
 while all timestamps remain stored in UTC and displayed in America/Chicago.
+
+
+## Calendar organization
+
+Apply `supabase/migrations/20261210175136_social_calendar_categories.sql` before
+releasing the updated frontend. It adds the nullable `social_posts.category`
+column and the `social_reschedule_post` RPC; existing posts remain Unassigned.
+
+- Choose one primary category in the composer or from a calendar entry's
+  **Post options**. Calendar category changes do not reopen approved content.
+  Duplicating a post carries its category into the new draft.
+- Managers, admins, and owners can drag a scheduled entry to another day or
+  choose **Move to date** in Post options (also available by keyboard/touch).
+  Every channel moves by the same number of calendar days, preserving each
+  channel's local time in the displayed workspace timezone.
+- Moving keeps approval intact and validates all destinations, media, token
+  lifetimes, and future times again. Queue and date changes commit together;
+  a rejected move keeps the original schedule. Started, attempted, or published
+  jobs cannot move. Stale calendar data must be refreshed before another move.
+- Date grouping follows the displayed timezone, regardless of browser timezone.
+  Nonexistent spring-forward times are rejected; repeated fall-back times use
+  PostgreSQL's standard-time interpretation.
+- The monthly content mix counts each dated post once across channels, includes
+  Unassigned in its denominator, and excludes canceled posts. It follows the
+  page's channel/status filters; the category filter only filters calendar cards.
+  The six suggested targets total 95–100%; other categories have no fixed target.
+
+Validation: `npx vitest run src/lib/socialCategories.test.ts src/lib/socialPublisher.test.ts supabase/tests/social-publisher.test.ts`
+and `npx playwright test e2e/social-calendar.browser.ts`. Browser tests intercept
+backend requests; database tests run the actual schema and RPC in PGlite.
