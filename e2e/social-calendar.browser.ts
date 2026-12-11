@@ -7,8 +7,9 @@ const account = (platform: string) => ({ id: platform, org_id: orgId, platform, 
 const makePost = (id: string, status = "scheduled") => ({ id, title: id === "post1" ? "Winter tips" : "Client win", category: id === "post1" ? "educational" : "social_proof", workflow_status: status, scheduled_timezone: "America/Chicago", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-09T12:00:00Z", internal_notes: null,
   social_post_variants: ["facebook", "instagram"].map((platform) => ({ id: `${id}-${platform}`, platform, format: "text", caption: "Hello", scheduled_for_utc: "2026-12-16T03:30:00Z", publication_status: status, provider_post_id: status === "published" ? "published-id" : null, social_account_id: platform, social_accounts: account(platform), social_post_assets: [], social_publish_jobs: [{ id: platform, status: status === "published" ? "published" : "queued", attempt_count: 0 }] })) });
 
-async function setup(page: Page, failMove = false, missingQueue = false) {
+async function setup(page: Page, failMove = false, missingQueue = false, contentCount = 0) {
   const posts = [makePost("post1"), makePost("post2", "published")];
+  if (contentCount) posts.splice(0, posts.length, ...Array.from({ length: contentCount }, (_, index) => ({ ...makePost(`content-${index}`, index % 2 ? "published" : "draft"), title: `Content post ${index + 1}` })));
   if (missingQueue) posts[0].social_post_variants.forEach((variant) => { variant.social_publish_jobs = []; });
   const calls: Record<string, unknown>[] = [];
   await page.clock.setFixedTime(new Date("2026-12-10T18:00:00Z"));
@@ -125,4 +126,31 @@ test("mobile date picker moves posts without drag and category filter works", as
   await expect(page.locator('[data-calendar-entry="post2-facebook"]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "/private/tmp/lv-social-calendar-mobile.png", fullPage: true });
+});
+
+
+test("content cards paginate, resize pages, and reset when filtered", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setup(page, false, false, 25);
+  await page.getByRole("tab", { name: "Content", exact: true }).click();
+  const cards = page.getByRole("button", { name: /^Duplicate Content post/ });
+  await expect(cards).toHaveCount(12);
+  await expect(page.getByRole("button", { name: "Previous page" }).first()).toBeDisabled();
+  await page.getByRole("button", { name: "Next page" }).first().click();
+  await expect(page.getByText("13–24 of 25 posts").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Duplicate Content post 13", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next page" }).first().click();
+  await expect(cards).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Next page" }).first()).toBeDisabled();
+  await page.getByRole("combobox").filter({ hasText: "All statuses" }).click();
+  await page.getByRole("option", { name: "Draft", exact: true }).click();
+  await expect(page.getByText("1–12 of 13 posts").first()).toBeVisible();
+  await page.getByRole("combobox", { name: "Posts per page" }).first().click();
+  await page.getByRole("option", { name: "24 per page", exact: true }).click();
+  await expect(cards).toHaveCount(13);
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "/private/tmp/lv-social-content-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "/private/tmp/lv-social-content-mobile.png", fullPage: true });
 });
