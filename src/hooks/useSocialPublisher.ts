@@ -209,11 +209,8 @@ export async function loadPostMedia(post: SocialPost): Promise<File[]> {
 /**
  * Saves the composer: a new post, or new content for an existing one.
  *
- * Editing first takes the post back to draft (social_reopen_post), then
- * replaces its channels and media with the composer's, and schedules it again
- * if asked. If scheduling then fails, the edited content stays saved as a
- * draft: rolling it back would lose the edit, and the earlier version's jobs
- * are already gone.
+ * Edits replace content and optionally schedule in one transaction. Failed
+ * edits preserve the previous content and publishing jobs.
  */
 export function useCreateSocialPost() {
   const { org } = useOrg();
@@ -224,20 +221,14 @@ export function useCreateSocialPost() {
       const fields = { category: draft.category ?? null, title: draft.title.trim(), internal_notes: draft.notes.trim() || null, scheduled_timezone: draft.timezone };
 
       let post: { id: string };
-      let previousVariantIds: string[] = [];
       let previousFiles: { storage_path: string | null; public_url: string }[] = [];
       if (postId) {
-        const { error: reopenError } = await db.rpc("social_reopen_post", { p_post_id: postId });
-        if (reopenError) throw saveError(reopenError);
         const { data: previous, error: previousError } = await db.from("social_post_variants")
           .select("id, social_post_assets(storage_path, public_url)").eq("social_post_id", postId);
         if (previousError) throw saveError(previousError);
-        previousVariantIds = (previous || []).map((variant: { id: string }) => variant.id);
         previousFiles = (previous || []).flatMap((variant: { social_post_assets: { storage_path: string | null; public_url: string }[] }) =>
           variant.social_post_assets || []);
-        const { data: updated, error: updateError } = await db.from("social_posts").update(fields).eq("id", postId).select("id").single();
-        if (updateError) throw saveError(updateError);
-        post = updated;
+        post = { id: postId };
       } else {
         const { data: created, error: postError } = await db.from("social_posts").insert({ org_id: org.id, ...fields }).select("*").single();
         if (postError) throw saveError(postError);
@@ -247,7 +238,6 @@ export function useCreateSocialPost() {
       // Every file stored for this save, removed again if it fails: the post
       // used to be deleted on failure while its media stayed in storage.
       const stored: string[] = [];
-      let newVariantIds: string[] = [];
       try {
         const uploaded = await uploadAssets(org.id, post.id, draft.files, stored);
         const { data: accounts, error: accountError } = await db.from("social_accounts").select("id,platform").in("id", draft.accountIds).eq("org_id", org.id);
@@ -260,10 +250,13 @@ export function useCreateSocialPost() {
           link_url: account.platform === "facebook" && draft.linkUrl ? draft.linkUrl : null,
           scheduled_for_utc: scheduledUtc,
         }));
-        const { data: savedVariants, error: variantError } = await db.from("social_post_variants").insert(variants).select("id,platform");
-        if (variantError) throw variantError;
-        newVariantIds = (savedVariants || []).map((variant: { id: string }) => variant.id);
-        const forInstagram = (savedVariants || []).some((variant: { platform: SocialPlatform }) => variant.platform === "instagram")
+        let savedVariants = variants.map((variant: typeof variants[number]) => ({ ...variant, id: crypto.randomUUID() }));
+        if (!postId) {
+          const { data, error } = await db.from("social_post_variants").insert(savedVariants).select("id,platform");
+          if (error) throw error;
+          savedVariants = data;
+        }
+        const forInstagram = savedVariants.some((variant: { platform: SocialPlatform }) => variant.platform === "instagram")
           ? await instagramAssets(org.id, post.id, uploaded, stored)
           : uploaded;
         const assets = (savedVariants || []).flatMap((variant: { id: string; platform: SocialPlatform }) => (variant.platform === "instagram" ? forInstagram : uploaded).map((asset) => ({
@@ -271,21 +264,18 @@ export function useCreateSocialPost() {
           position: asset.position, media_type: asset.file.type.startsWith("video/") ? "video" : "image",
           mime_type: asset.file.type, file_size_bytes: asset.file.size,
         })));
-        if (assets.length) {
+        if (postId) {
+          const { error } = await db.rpc("social_save_post_edit", {
+            p_post_id: postId, p_fields: fields, p_variants: savedVariants,
+            p_assets: assets, p_schedule: schedule,
+          });
+          if (error) throw error;
+        } else if (assets.length) {
           const { error: assetError } = await db.from("social_post_assets").insert(assets);
           if (assetError) throw assetError;
         }
-        // The earlier version's channels go only once the new ones are in place.
-        if (previousVariantIds.length) {
-          const { error: removeError } = await db.from("social_post_variants").delete().in("id", previousVariantIds);
-          if (removeError) throw removeError;
-        }
       } catch (error) {
-        if (postId) {
-          if (newVariantIds.length) await db.from("social_post_variants").delete().in("id", newVariantIds);
-        } else {
-          await db.from("social_posts").delete().eq("id", post.id);
-        }
+        if (!postId) await db.from("social_posts").delete().eq("id", post.id);
         if (stored.length) await supabase.storage.from("social-media").remove(stored).catch(() => undefined);
         throw saveError(error);
       }
@@ -294,19 +284,15 @@ export function useCreateSocialPost() {
       // duplicate shares its original's files.
       if (previousFiles.length) {
         const urls = [...new Set(previousFiles.map((file) => file.public_url))];
-        const { data: stillUsed } = await db.from("social_post_assets").select("public_url").in("public_url", urls);
+        const { data: stillUsed, error: usageError } = await db.from("social_post_assets").select("public_url").in("public_url", urls);
         const used = new Set((stillUsed || []).map((asset: { public_url: string }) => asset.public_url));
         const unused = [...new Set(previousFiles.filter((file) => file.storage_path && !used.has(file.public_url)).map((file) => file.storage_path as string))];
-        if (unused.length) await supabase.storage.from("social-media").remove(unused).catch(() => undefined);
+        if (!usageError && unused.length) await supabase.storage.from("social-media").remove(unused).catch(() => undefined);
       }
 
-      if (schedule) {
+      if (schedule && !postId) {
         const { error: scheduleError } = await db.rpc("social_schedule_post", { p_post_id: post.id });
         if (scheduleError) {
-          if (postId) {
-            queryClient.invalidateQueries({ queryKey: ["social-publisher", org.id] });
-            throw new Error(`Your changes are saved as a draft, but it could not be scheduled. ${saveError(scheduleError).message}`);
-          }
           await db.from("social_posts").delete().eq("id", post.id);
           if (stored.length) await supabase.storage.from("social-media").remove(stored).catch(() => undefined);
           throw saveError(scheduleError);

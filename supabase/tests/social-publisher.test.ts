@@ -51,6 +51,8 @@ beforeAll(async () => {
   // schema and all workflow functions are exercised in portable Postgres here.
   await db.exec(migration.slice(0, migration.indexOf("insert into storage.buckets")));
   await db.exec(readFileSync(new URL("../migrations/20261210175136_social_calendar_categories.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../migrations/20261007120000_social_post_editing.sql", import.meta.url), "utf8"));
+  await db.exec(readFileSync(new URL("../migrations/20261216193000_social_atomic_post_edit.sql", import.meta.url), "utf8"));
 }, 30_000);
 
 afterAll(async () => db?.close());
@@ -233,5 +235,80 @@ describe("calendar persistence and atomic rescheduling", () => {
     expect((await db.query("update social_posts set category='promotional' where id=$1 returning id", [p.post])).rows).toHaveLength(0);
     await as(admin);
     expect(await scalar("select category from social_posts where id=$1", [p.post])).toBe("community");
+  });
+});
+
+
+describe("atomic post editing", () => {
+  async function fixture() {
+    const account = await seedAccount();
+    await as(admin);
+    const post = await scalar("insert into social_posts(org_id,title) values($1,'Original') returning id", [org]);
+    await db.query(`insert into social_post_variants(org_id,social_post_id,social_account_id,platform,format,caption,scheduled_for_utc)
+      values($1,$2,$3,'facebook','text','Original caption',now()+interval '2 hours')`, [org, post, account]);
+    await db.query("select social_schedule_post($1)", [post]);
+    const variants = [{ id: uid(90), social_account_id: account, platform: "facebook", format: "text",
+      caption: "Edited caption", scheduled_for_utc: new Date(Date.now() + 86400000).toISOString() }];
+    const fields = { title: "Edited", category: null, internal_notes: null, scheduled_timezone: "America/Chicago" };
+    return { post, variants, fields };
+  }
+
+  it("replaces the same account and reschedules with exactly one new job", async () => {
+    const { post, variants, fields } = await fixture();
+    await db.query("select social_save_post_edit($1,$2,$3,$4,true)", [post, JSON.stringify(fields), JSON.stringify(variants), "[]"]);
+    expect(await scalar("select workflow_status from social_posts where id=$1", [post])).toBe("scheduled");
+    expect(await scalar("select caption from social_post_variants where social_post_id=$1", [post])).toBe("Edited caption");
+    expect(await scalar("select count(*) from social_publish_jobs")).toBe(1);
+    expect(await scalar("select post_variant_id from social_publish_jobs")).toBe(uid(90));
+  });
+
+  it("recovers a draft with existing Facebook and Instagram variants", async () => {
+    const { post, variants, fields } = await fixture();
+    const instagram = await seedAccount(org, "instagram");
+    await as(admin);
+    await db.query("select social_reopen_post($1)", [post]);
+    await db.query(`insert into social_post_variants(org_id,social_post_id,social_account_id,platform,format,caption)
+      values($1,$2,$3,'instagram','image','Old Instagram caption')`, [org, post, instagram]);
+    const replacements = [...variants, { ...variants[0], id: uid(91), social_account_id: instagram,
+      platform: "instagram", format: "image" }];
+    const assets = [{ post_variant_id: uid(91), public_url: "https://example.test/new.jpg", position: 0, media_type: "image" }];
+    await db.query("select social_save_post_edit($1,$2,$3,$4,true)", [post, JSON.stringify(fields), JSON.stringify(replacements), JSON.stringify(assets)]);
+    expect(await scalar("select workflow_status from social_posts where id=$1", [post])).toBe("scheduled");
+    expect(await scalar("select count(*) from social_post_variants where social_post_id=$1", [post])).toBe(2);
+    expect(await scalar("select count(*) from social_publish_jobs")).toBe(2);
+  });
+
+  it("rolls back content, status and queued jobs when scheduling fails", async () => {
+    const { post, variants, fields } = await fixture();
+    variants[0].scheduled_for_utc = "2020-01-01T00:00:00Z";
+    await expect(db.query("select social_save_post_edit($1,$2,$3,$4,true)", [post, JSON.stringify(fields), JSON.stringify(variants), "[]"]))
+      .rejects.toThrow(/POST_VALIDATION_FAILED/);
+    expect(await scalar("select title from social_posts where id=$1", [post])).toBe("Original");
+    expect(await scalar("select workflow_status from social_posts where id=$1", [post])).toBe("scheduled");
+    expect(await scalar("select caption from social_post_variants where social_post_id=$1", [post])).toBe("Original caption");
+    expect(await scalar("select count(*) from social_publish_jobs")).toBe(1);
+  });
+
+  it("preserves the scheduled version when media insertion fails", async () => {
+    const { post, variants, fields } = await fixture();
+    const assets = [{ post_variant_id: uid(90), public_url: "invalid", position: 0, media_type: "image" }];
+    await expect(db.query("select social_save_post_edit($1,$2,$3,$4,false)", [post, JSON.stringify(fields), JSON.stringify(variants), JSON.stringify(assets)]))
+      .rejects.toThrow();
+    expect(await scalar("select workflow_status from social_posts where id=$1", [post])).toBe("scheduled");
+    expect(await scalar("select count(*) from social_publish_jobs")).toBe(1);
+  });
+
+  it("rejects edits from another workspace", async () => {
+    const { post, variants, fields } = await fixture();
+    await as(outsider);
+    await expect(db.query("select social_save_post_edit($1,$2,$3,$4,false)", [post, JSON.stringify(fields), JSON.stringify(variants), "[]"]))
+      .rejects.toThrow(/NOT_AUTHORIZED/);
+  });
+
+  it("saves an intentional draft and removes its old queued jobs", async () => {
+    const { post, variants, fields } = await fixture();
+    await db.query("select social_save_post_edit($1,$2,$3,$4,false)", [post, JSON.stringify(fields), JSON.stringify(variants), "[]"]);
+    expect(await scalar("select workflow_status from social_posts where id=$1", [post])).toBe("draft");
+    expect(await scalar("select count(*) from social_publish_jobs")).toBe(0);
   });
 });
