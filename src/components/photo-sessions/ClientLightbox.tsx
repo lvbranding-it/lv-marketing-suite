@@ -15,7 +15,7 @@ interface ClientLightboxProps {
   onNavigate: (photo: ClientPhoto) => void;
   onToggle: (photo: ClientPhoto) => void;
   onComment: (photo: ClientPhoto) => void;
-  disabled: boolean; // limit reached and this photo is not selected
+  disabled: boolean; // selection is read-only
   protectImages?: boolean; // block right-click / long-press save until editing is done
 }
 
@@ -196,10 +196,11 @@ export default function ClientLightbox({
             <Button
               size="sm"
               className="bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5 min-w-[160px]"
+              disabled={disabled}
               onClick={() => onToggle(photo)}
             >
               <CheckCircle2 size={16} />
-              Selected — Tap to Deselect
+              {disabled ? "Selected" : "Selected — Tap to Deselect"}
             </Button>
           ) : (
             <Button
@@ -214,7 +215,7 @@ export default function ClientLightbox({
               onClick={() => !disabled && onToggle(photo)}
             >
               <Circle size={16} />
-              {disabled ? "Limit Reached" : "Tap to Select"}
+              {disabled ? "Selection locked" : "Tap to Select"}
             </Button>
           )}
         </div>

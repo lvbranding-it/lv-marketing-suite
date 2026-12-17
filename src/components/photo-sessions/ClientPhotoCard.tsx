@@ -12,7 +12,7 @@ interface ClientPhotoCardProps {
   onToggle: (photo: ClientPhoto) => void;
   onViewPhoto: (photo: ClientPhoto) => void;  // opens lightbox
   onComment: (photo: ClientPhoto) => void;
-  disabled: boolean;   // limit reached and photo is not_selected
+  disabled: boolean;   // selection is confirmed or waiting for the next round
   signedUrl: string | null;
   commentCount: number;
   protectImages?: boolean; // block right-click / long-press save until editing is done
@@ -137,20 +137,22 @@ export default function ClientPhotoCard({
         {isSelected ? (
           // Selected state — always visible, clear CTA to deselect
           <button
+            disabled={disabled}
             onClick={(e) => { e.stopPropagation(); onToggle(photo); }}
             className="w-full flex items-center justify-center gap-1.5 bg-primary py-1.5 text-primary-foreground text-xs font-semibold transition-colors hover:bg-primary/90"
           >
             <CheckCircle2 size={13} />
-            Selected — tap to remove
+            {disabled ? "Selected" : "Selected — tap to remove"}
           </button>
         ) : disabled ? (
-          // Limit reached, not selected — greyed out label
+          // Selection is read-only — the package size never blocks extra picks
           <div className="w-full flex items-center justify-center bg-black/60 py-1.5">
-            <span className="text-white/50 text-xs">Limit reached</span>
+            <span className="text-white/50 text-xs">Selection locked</span>
           </div>
         ) : (
           // Available — show on hover (desktop) always on mobile
           <button
+            disabled={disabled}
             onClick={(e) => { e.stopPropagation(); onToggle(photo); }}
             className="w-full flex items-center justify-center gap-1 bg-black/50 py-1.5 text-white text-xs font-medium sm:opacity-0 sm:group-hover:opacity-100 transition-opacity hover:bg-black/70 backdrop-blur-sm"
           >

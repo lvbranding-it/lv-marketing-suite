@@ -317,8 +317,8 @@ export default function ClientPhotoSelection() {
 
   const selectedCount = roundPhotos.filter((p) => p.status === "selected").length;
   // What the picks cost: those past the package, or every one when the session
-  // bills each photo. Only the final round is billed. The same rule makes the invoice.
-  const charges = photoCharges(isFinalRound && session ? session : {}, selectedCount);
+  // bills each photo. Show the estimate in every round; billing happens on finalization.
+  const charges = photoCharges(session ?? {}, selectedCount);
   const photoLimit = charges.included;
   const extraPrice = Number(session?.extra_photo_price ?? 0);
   const payPerPhoto = charges.everyPhoto && extraPrice > 0;
@@ -344,7 +344,7 @@ export default function ClientPhotoSelection() {
 
   // Soft limit: only disable photos after the client has confirmed (read-only).
   // Selecting beyond the limit is always allowed — extras are invoiced.
-  const isDisabled = (photo: ClientPhoto) => readOnly && photo.status !== "selected";
+  const isDisabled = (_photo: ClientPhoto) => readOnly;
 
   const handleConfirmSubmit = async () => {
     if (!shareToken) return;
@@ -721,7 +721,7 @@ export default function ClientPhotoSelection() {
                   {selectedCount}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {overLimit > 0 ? `${overLimit} over limit` : `${Math.max(0, photoLimit - selectedCount)} remaining`}
+                  {overLimit > 0 ? `${overLimit} extra` : `${Math.max(0, photoLimit - selectedCount)} remaining`}
                 </p>
               </div>
               <div className="px-4 py-3 space-y-0.5">
@@ -855,7 +855,7 @@ export default function ClientPhotoSelection() {
                   <span className="font-semibold">${extraTotal.toFixed(2)}</span>
                 </div>
                 <p className="text-xs text-amber-600 pt-1">
-                  An invoice for the {payPerPhoto ? "" : "additional "}photos will be sent to your registered email address upon confirmation.
+                  An invoice for the {payPerPhoto ? "" : "additional "}photos will be sent to your registered email address when you finalize your selection.
                 </p>
               </>
             )}
