@@ -35,7 +35,7 @@ export default function ClientLightbox({
   const currentIndex = photo ? photos.findIndex((p) => p.id === photo.id) : -1;
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < photos.length - 1;
-  const isSelected = photo?.status === "selected";
+  const isSelected = !!photo && photo.status !== "not_selected";
   const commentCount = photo ? (commentCountByPhotoId[photo.id] ?? 0) : 0;
   const [loadedLarge, setLoadedLarge] = useState<string | null>(null);
 

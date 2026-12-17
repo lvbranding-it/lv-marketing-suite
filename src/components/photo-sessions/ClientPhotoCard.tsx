@@ -28,7 +28,7 @@ export default function ClientPhotoCard({
   commentCount,
   protectImages = false,
 }: ClientPhotoCardProps) {
-  const isSelected = photo.status === "selected";
+  const isSelected = photo.status !== "not_selected";
   const [imgLoaded, setImgLoaded] = useState(false);
   // Failed tries count against one link: a renewed link starts again. One
   // failure used to leave the photo as its file name until a reload.

@@ -113,6 +113,7 @@ export default function ClientPhotoSelection() {
   const [lightboxPhoto, setLightboxPhoto] = useState<ClientPhoto | null>(null);
   const [commentPhoto, setCommentPhoto] = useState<ClientPhoto | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingAddition, setPendingAddition] = useState<ClientPhoto | null>(null);
   const [submitDone, setSubmitDone] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null);
   const [roundBanner, setRoundBanner] = useState<{ round: number; selectedCount: number } | null>(null);
@@ -129,8 +130,8 @@ export default function ClientPhotoSelection() {
   const multiRoundEnabled = session?.multi_round_enabled ?? false;
   const isFinalRound = !multiRoundEnabled || currentRound >= maxRounds;
 
-  // The pool of photos the client can select from in the current round
-  const roundPhotos = photos.filter((p) => p.selection_round === currentRound);
+  // Every round keeps the full gallery available, including earlier rejected photos.
+  const galleryPhotos = photos;
 
   // Fetch signed URLs once photos load, and renew them before they expire.
   // They last an hour; choosing from a large session can take longer, and a
@@ -141,14 +142,14 @@ export default function ClientPhotoSelection() {
   const [linksFetchedAt, setLinksFetchedAt] = useState(0);
   const [linksFailed, setLinksFailed] = useState(false);
   const [linksAttempt, setLinksAttempt] = useState(0);
-  const roundPhotoIds = roundPhotos.map((p) => p.id).join(",");
+  const galleryPhotoIds = galleryPhotos.map((p) => p.id).join(",");
   useEffect(() => {
-    if (!shareToken || !roundPhotoIds) return;
+    if (!shareToken || !galleryPhotoIds) return;
     let cancelled = false;
     let renewAgain: number | undefined;
     const load = (quiet: boolean) => {
       if (!quiet) { setUrlsLoading(true); setLinksFailed(false); }
-      withRetries(() => fetchSignedUrls(shareToken, roundPhotoIds.split(",")))
+      withRetries(() => fetchSignedUrls(shareToken, galleryPhotoIds.split(",")))
         .then((urls) => {
           if (cancelled) return;
           setSignedUrls(urls);
@@ -167,17 +168,17 @@ export default function ClientPhotoSelection() {
     load(false);
     const timer = window.setInterval(() => load(true), LINK_REFRESH_MS);
     return () => { cancelled = true; window.clearInterval(timer); window.clearTimeout(renewAgain); };
-  }, [shareToken, roundPhotoIds, currentRound, linksAttempt]);
+  }, [shareToken, galleryPhotoIds, currentRound, linksAttempt]);
 
   // A laptop that slept through the renewal comes back with expired links,
   // and a phone that lost its connection comes back to photos that failed.
   useEffect(() => {
-    if (!shareToken || !roundPhotoIds) return;
+    if (!shareToken || !galleryPhotoIds) return;
     const onReturn = () => {
       if (document.visibilityState !== "visible") return;
       if (linksFailed) { setLinksAttempt((n) => n + 1); return; }
       if (Date.now() - linksFetchedAt < LINK_REFRESH_MS) return;
-      fetchSignedUrls(shareToken, roundPhotoIds.split(","))
+      fetchSignedUrls(shareToken, galleryPhotoIds.split(","))
         .then((urls) => { setSignedUrls(urls); setLinksFetchedAt(Date.now()); })
         .catch(() => {});
     };
@@ -187,14 +188,14 @@ export default function ClientPhotoSelection() {
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("online", onReturn);
     };
-  }, [shareToken, roundPhotoIds, linksFetchedAt, linksFailed]);
+  }, [shareToken, galleryPhotoIds, linksFetchedAt, linksFailed]);
 
   // The opened photo in its large size, with the next few and the one before
   // fetched and loaded alongside it, so moving through them does not wait.
-  const lightboxIndex = lightboxPhoto ? roundPhotos.findIndex((p) => p.id === lightboxPhoto.id) : -1;
+  const lightboxIndex = lightboxPhoto ? galleryPhotos.findIndex((p) => p.id === lightboxPhoto.id) : -1;
   useEffect(() => {
     if (!shareToken || lightboxIndex < 0) return;
-    const nearby = roundPhotos.slice(Math.max(0, lightboxIndex - 1), lightboxIndex + LARGE_AHEAD + 1);
+    const nearby = galleryPhotos.slice(Math.max(0, lightboxIndex - 1), lightboxIndex + LARGE_AHEAD + 1);
     const missing = nearby
       .map((p) => p.id)
       .filter((id) => !largeLinks[id] || Date.now() - largeLinks[id].at > LINK_REFRESH_MS);
@@ -213,15 +214,15 @@ export default function ClientPhotoSelection() {
     return () => { cancelled = true; };
     // Only a move to another photo asks for more; largeLinks changing does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shareToken, lightboxIndex, roundPhotoIds]);
+  }, [shareToken, lightboxIndex, galleryPhotoIds]);
   const largeUrls = Object.fromEntries(Object.entries(largeLinks).map(([id, link]) => [id, link.url]));
 
   // Keep lightbox photo in sync with latest status from the query cache
   useEffect(() => {
     if (!lightboxPhoto) return;
-    const updated = roundPhotos.find((p) => p.id === lightboxPhoto.id);
+    const updated = galleryPhotos.find((p) => p.id === lightboxPhoto.id);
     if (updated) setLightboxPhoto(updated);
-  }, [roundPhotos]);
+  }, [galleryPhotos]);
 
   // If session was already finalized on a prior visit, show done state immediately.
   // If a photographer re-opens the session for another round, finalized_at is
@@ -315,7 +316,7 @@ export default function ClientPhotoSelection() {
   // Photos are protected (no right-click / long-press save) until editing is complete
   const protectImages = !session?.deliverables_ready_at;
 
-  const selectedCount = roundPhotos.filter((p) => p.status === "selected").length;
+  const selectedCount = galleryPhotos.filter((p) => p.status !== "not_selected").length;
   // What the picks cost: those past the package, or every one when the session
   // bills each photo. Show the estimate in every round; billing happens on finalization.
   const charges = photoCharges(session ?? {}, selectedCount);
@@ -329,7 +330,12 @@ export default function ClientPhotoSelection() {
   const readOnly = submitDone || roundBanner !== null;
 
   const handleToggle = (photo: ClientPhoto) => {
-    if (readOnly) return;
+    if (isDisabled(photo)) return;
+    if (submitDone) {
+      setLightboxPhoto(null);
+      setPendingAddition(photo);
+      return;
+    }
     setSelection.mutate(
       { photoId: photo.id, selected: photo.status !== "selected" },
       {
@@ -344,7 +350,19 @@ export default function ClientPhotoSelection() {
 
   // Soft limit: only disable photos after the client has confirmed (read-only).
   // Selecting beyond the limit is always allowed — extras are invoiced.
-  const isDisabled = (_photo: ClientPhoto) => readOnly;
+  const isDisabled = (photo: ClientPhoto) => roundBanner !== null || setSelection.isPending
+    || (submitDone ? photo.status !== "not_selected" : !["selected", "not_selected"].includes(photo.status));
+  const additionPrice = Math.max(0, photoCharges(session ?? {}, selectedCount + 1).total - extraTotal);
+  const confirmAddition = async () => {
+    if (!pendingAddition) return;
+    try {
+      await setSelection.mutateAsync({ photoId: pendingAddition.id, selected: true });
+      setPendingAddition(null);
+      toast({ description: "Additional photo confirmed. Our team will review any additional balance." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "That photo was not added", description: error instanceof Error ? error.message : "Please try again." });
+    }
+  };
 
   const handleConfirmSubmit = async () => {
     if (!shareToken) return;
@@ -490,9 +508,9 @@ export default function ClientPhotoSelection() {
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
               <RotateCcw size={20} className="text-blue-600 shrink-0 mt-0.5" />
               <div className="space-y-1 flex-1">
-                <p className="font-semibold text-blue-800 text-sm">Round {currentRound} of {maxRounds} — narrow down your selection</p>
+                <p className="font-semibold text-blue-800 text-sm">Round {currentRound} of {maxRounds} — review your selection</p>
                 <p className="text-blue-700 text-xs">
-                  Below are the photos you picked last round. Tap to deselect any you no longer want, then confirm
+                  All photos are available below. Keep your previous picks, remove any you no longer want, or add more, then confirm
                   {isFinalRound ? " your final selection" : " this round"} when you're ready.
                 </p>
               </div>
@@ -507,14 +525,14 @@ export default function ClientPhotoSelection() {
                 <div className="space-y-1 flex-1">
                   <p className="font-semibold text-blue-800 text-sm">Round {roundBanner.round - 1} confirmed!</p>
                   <p className="text-blue-700 text-xs">
-                    You've narrowed your selection down to {roundBanner.selectedCount} photo{roundBanner.selectedCount !== 1 ? "s" : ""}.
-                    Ready to narrow it down further, or are you happy with this selection?
+                    You have selected {roundBanner.selectedCount} photo{roundBanner.selectedCount !== 1 ? "s" : ""}.
+                    Keep browsing all photos, or finalize this selection.
                   </p>
                 </div>
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" className="flex-1" onClick={handleNarrowDown}>
-                  Narrow down further
+                  Continue selecting
                 </Button>
                 <Button
                   size="sm"
@@ -538,11 +556,11 @@ export default function ClientPhotoSelection() {
               <div className="space-y-1 flex-1">
                 <p className="font-semibold text-green-800 text-sm">Selection received — thank you!</p>
                 <p className="text-green-700 text-xs">
-                  We will start working on your photography selection. You're all set, we'll be back to you soon.
+                  Your confirmed photos are saved. You can still browse the full gallery and add more photos below. Confirmed photos cannot be removed.
                 </p>
                 {overLimit > 0 && extraPrice > 0 && (
                   <p className="text-amber-700 text-xs font-medium">
-                    Your selection includes {overLimit} additional photo{overLimit !== 1 ? "s" : ""} beyond your package (+${extraTotal.toFixed(2)}). An invoice will be sent to your email address.
+                    Your selection includes {overLimit} additional photo{overLimit !== 1 ? "s" : ""} beyond your package (+${extraTotal.toFixed(2)} total). Photos added after submission are recorded separately for our team to invoice; any existing invoice stays unchanged.
                   </p>
                 )}
                 {invoiceUrl && (
@@ -766,7 +784,7 @@ export default function ClientPhotoSelection() {
                 ))}
               </div>
             </div>
-          ) : roundPhotos.length === 0 ? (
+          ) : galleryPhotos.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 text-center">
               <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><Camera size={22} aria-hidden /></span>
               <p className="text-muted-foreground text-sm">No images are available for this session yet. Please check back shortly.</p>
@@ -782,7 +800,7 @@ export default function ClientPhotoSelection() {
               />
             )}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-3">
-              {roundPhotos.map((photo) => (
+              {galleryPhotos.map((photo) => (
                 <ClientPhotoCard
                   key={photo.id}
                   photo={photo}
@@ -822,6 +840,21 @@ export default function ClientPhotoSelection() {
         )}
       </div>
 
+      <Sheet open={!!pendingAddition} onOpenChange={(open) => { if (!open && !setSelection.isPending) setPendingAddition(null); }}>
+        <SheetContent side="bottom" className="max-w-lg mx-auto rounded-t-2xl">
+          <SheetHeader className="mb-4">
+            <SheetTitle>Add this photo to your confirmed selection?</SheetTitle>
+            <SheetDescription>
+              {pendingAddition?.file_name}. Additional charge: ${additionPrice.toFixed(2)}.
+              Your existing selections and invoice stay unchanged. Our team will review the additional balance for invoicing.
+            </SheetDescription>
+          </SheetHeader>
+          <Button onClick={confirmAddition} disabled={setSelection.isPending} className="w-full">
+            {setSelection.isPending ? "Saving…" : "Confirm additional photo"}
+          </Button>
+        </SheetContent>
+      </Sheet>
+
       {/* ── Confirmation Sheet ── */}
       <Sheet open={confirmOpen} onOpenChange={setConfirmOpen}>
         <SheetContent side="bottom" className="rounded-t-2xl px-4 pb-8 pt-4 max-h-[80vh] overflow-y-auto">
@@ -832,7 +865,7 @@ export default function ClientPhotoSelection() {
             <SheetDescription>
               {isFinalRound
                 ? "Please review the summary below before submitting. Once confirmed, our team will begin processing your photos."
-                : "Please review your picks for this round. After confirming, you'll be able to narrow your selection down further."}
+                : "Please review your picks for this round. After confirming, you can keep reviewing all photos and add or remove picks before finalizing."}
             </SheetDescription>
           </SheetHeader>
 
@@ -884,7 +917,7 @@ export default function ClientPhotoSelection() {
       {/* Lightbox — full-screen photo viewer */}
       <ClientLightbox
         photo={lightboxPhoto}
-        photos={roundPhotos}
+        photos={galleryPhotos}
         signedUrls={signedUrls}
         largeUrls={largeUrls}
         commentCountByPhotoId={commentCountByPhotoId}

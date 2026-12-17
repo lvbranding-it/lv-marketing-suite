@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import {
   ExternalLink, CheckCircle2, Clock, Loader2, Send, ImagePlus, Hourglass, FilePlus,
 } from "lucide-react";
@@ -18,6 +20,15 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
   const createTopup = useCreateTopupInvoice();
   const sendTopup = useSendTopupInvoice();
   const markPaid = useMarkTopupPaid();
+  const additions = useQuery({
+    queryKey: ["photo-selection-additions", session.id, photos.filter(p => p.status !== "not_selected").length],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("photo_selection_additions")
+        .select("photo_id, amount, created_at").eq("session_id", session.id);
+      if (error) throw error;
+      return data as { photo_id: string; amount: number; created_at: string }[];
+    },
+  });
 
   // Count photos the client chose (any status beyond not_selected)
   const chosenCount = photos.filter((p) =>
@@ -61,6 +72,13 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
 
   return (
     <div className="border border-border rounded-xl overflow-hidden">
+      {!!additions.data?.length && (
+        <div className="border-b bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <strong>{additions.data.length} photos added after submission</strong>
+          <p>Recorded additional charges: ${additions.data.reduce((sum, item) => sum + Number(item.amount), 0).toFixed(2)}.
+            Review these additions against existing invoices before billing. Adding photos does not update or send an invoice.</p>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 bg-muted/40 border-b border-border">
         <div className="flex items-center gap-2">
