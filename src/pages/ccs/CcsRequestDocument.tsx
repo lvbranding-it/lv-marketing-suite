@@ -1,4 +1,4 @@
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link } from "react-router";
 import { Printer, ArrowLeft, Loader2 } from "lucide-react";
 import CcsAcknowledgmentDoc, { type AckDocData } from "@/components/ccs/CcsAcknowledgmentDoc";
 import { useCcsRequestDetail, type CcsRequestDetail } from "@/hooks/useCcs";

@@ -5,7 +5,7 @@
  * Fully inline-styled so it works standalone inside any client iframe.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router";
 import { createClient } from "@supabase/supabase-js";
 
 // Lightweight standalone Supabase client (anon key — public read only)

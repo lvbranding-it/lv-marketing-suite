@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { Plus, ExternalLink, Camera, Clock, CheckCircle2, Eye, Sparkles, QrCode, Edit } from "lucide-react";
 import { format } from "date-fns";
 import AppShell from "@/components/layout/AppShell";

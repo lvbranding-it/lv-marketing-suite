@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { Camera, ImageIcon, RefreshCw, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEventBySlug, type LVEvent } from "@/hooks/useEvents";

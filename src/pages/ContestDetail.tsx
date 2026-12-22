@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import {
   ArrowLeft, Copy, Check, ExternalLink, Plus, Pencil, Trash2,
   Trophy, Upload, X, Crown, Download, CopyPlus, ChevronLeft, ChevronRight,

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate, NavLink } from "react-router-dom";
+import { Navigate, NavLink } from "react-router";
 import { Bot, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/hooks/useLanguage";

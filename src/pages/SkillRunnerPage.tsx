@@ -1,4 +1,4 @@
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router";
 import { ArrowLeft, SearchX } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import SkillRunner from "@/components/skills/SkillRunner";

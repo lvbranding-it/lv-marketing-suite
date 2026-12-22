@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router";
 import { ArrowLeft, Save, Loader2, Copy, Check, QrCode, ExternalLink, Download, Trash2, Upload, Star, X, Clock, Camera } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import AppShell from "@/components/layout/AppShell";

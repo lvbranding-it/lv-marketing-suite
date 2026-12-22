@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { Upload, X, CheckCircle2, AlertCircle, Loader2, FileIcon, Film, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFileRequest } from "@/hooks/useFileRequests";

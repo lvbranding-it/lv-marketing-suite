@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Globe2, RotateCcw } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import LVLogo from "@/components/LVLogo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

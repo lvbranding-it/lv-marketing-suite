@@ -1,4 +1,4 @@
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link } from "react-router";
 import { format } from "date-fns";
 import { ArrowLeft, FileText, Users, Coins, Sparkles, ExternalLink } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";

@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Star, Trash2, Copy, Send, Save, Loader2, AlertCircle, FileDown, FileText, SearchX,

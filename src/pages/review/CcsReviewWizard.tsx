@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { Lock, ArrowLeft, ArrowRight, Check, Cloud, CloudOff, Loader2, HelpCircle, ShieldCheck } from "lucide-react";
 import LVLogo from "@/components/LVLogo";
 import EducationalStep, { RequiredAck } from "@/components/ccs/wizard/EducationalStep";

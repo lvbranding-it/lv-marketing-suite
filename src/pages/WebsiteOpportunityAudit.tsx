@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import AuditAnalyzing from "@/components/website-audit/AuditAnalyzing";
 import AuditContext from "@/components/website-audit/AuditContext";

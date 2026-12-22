@@ -2,7 +2,7 @@
 // Ported from the lvbranding-events scheduler. The source app is JavaScript;
 // this directive keeps the migration behavior-preserving while it is typed incrementally.
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { format, parse } from 'date-fns';
 import { 
   Calendar, Clock, User, Mail, CheckCircle2, ArrowLeft, 

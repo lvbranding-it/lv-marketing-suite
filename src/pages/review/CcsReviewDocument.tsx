@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { Printer, Loader2 } from "lucide-react";
 import CcsAcknowledgmentDoc, { type AckDocData } from "@/components/ccs/CcsAcknowledgmentDoc";
 import { ccsClient, CcsError, type CcsDocumentData } from "@/lib/ccsClient";

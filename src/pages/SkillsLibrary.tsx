@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, LayoutGrid, Rows3, ArrowRight, History, Check, Compass } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import AppShell from "@/components/layout/AppShell";
 import BossHeader from "@/components/boss/BossHeader";
 import SkillGrid, { filterSkills } from "@/components/skills/SkillGrid";

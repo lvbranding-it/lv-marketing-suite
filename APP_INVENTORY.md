@@ -20,7 +20,7 @@ For a plain-language index aimed at anyone who is not maintaining the code, see
 | Creative Canvas commands | 141 defined, 82 live |
 
 **Stack.** React 19 · TypeScript (strict, ES2020 target) · Vite · Tailwind + shadcn/Radix ·
-react-router v6 · TanStack Query · Supabase (Postgres, Auth, Storage, Edge Functions on Deno) ·
+react-router v7 · TanStack Query · Supabase (Postgres, Auth, Storage, Edge Functions on Deno) ·
 SendGrid. Tests run on vitest (`npm test`; 738 passing).
 
 ---

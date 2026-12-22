@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowLeft, Send, BarChart2, MousePointerClick, AlertTriangle,

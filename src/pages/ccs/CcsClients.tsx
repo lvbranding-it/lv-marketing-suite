@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { format } from "date-fns";
 import { Plus, Users, Pencil, ChevronRight, ArrowLeft, Trash2, UserPlus, Search, Link2 } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";

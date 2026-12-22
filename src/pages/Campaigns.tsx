@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { formatDistanceToNow, format } from "date-fns";
 import AppShell from "@/components/layout/AppShell";
 import Header from "@/components/layout/Header";

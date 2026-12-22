@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link } from "react-router";
 import { format } from "date-fns";
 import {
   ArrowLeft, FileText, CheckCircle2, AlertTriangle, Sparkles, History as HistoryIcon,

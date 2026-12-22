@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router";
 import {
   PanelLeftOpen, PanelRightOpen, FolderOpen, LayoutGrid,
 } from "lucide-react";

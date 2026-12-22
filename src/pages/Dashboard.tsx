@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useState } from "react";
 import { Zap, FolderOpen, BarChart3, Clock, MapPin } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
