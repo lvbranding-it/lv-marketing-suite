@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "@/hooks/useOrg";
 import { defaultScheduleValue, utcToZonedLocal, zonedDateTimeToUtc, type SocialPlatform } from "@/lib/socialPublisher";
-import { instagramImage } from "@/lib/socialMedia";
+import { instagramImage, socialStoragePath } from "@/lib/socialMedia";
 
 import type { SocialCategory } from "@/lib/socialCategories";
 
@@ -15,6 +15,8 @@ export interface SocialAccount {
   display_name: string;
   username: string | null;
   profile_image_url: string | null;
+  /** The Facebook Page this account is, or is linked to; it ties a brand's two accounts together. */
+  page_id: string | null;
   status: "active" | "inactive" | "action_required";
   is_selected: boolean;
   capabilities: Record<string, unknown>;
@@ -29,6 +31,8 @@ export interface SocialAsset {
   mime_type: string | null;
   media_type: "image" | "video";
   position: number;
+  /** The cover chosen for a video: Instagram's Reel cover, Facebook's video thumbnail. */
+  thumbnail_url: string | null;
 }
 
 export interface SocialJob {
@@ -45,6 +49,8 @@ export interface SocialVariant {
   format: string;
   caption: string;
   link_url: string | null;
+  /** Instagram's name for a Reel's sound; absent before migration 20261222120000. */
+  audio_name?: string | null;
   scheduled_for_utc: string | null;
   publication_status: string;
   provider_post_id: string | null;
@@ -80,6 +86,10 @@ export interface ComposerDraft {
   scheduledLocal: string;
   timezone: string;
   files: File[];
+  /** A cover for the post's video. Without one, Meta uses a frame of the video. */
+  cover: File | null;
+  /** Names an Instagram Reel's sound, shown instead of "Original audio". */
+  audioName: string;
 }
 
 export function useSocialPublisherData() {
@@ -184,7 +194,19 @@ export function draftFromPost(post: SocialPost, fallbackTimezone: string): Compo
     scheduledLocal: scheduled ? utcToZonedLocal(scheduled, timezone) : defaultScheduleValue(),
     timezone,
     files: [],
+    cover: null,
+    audioName: instagram?.audio_name ?? "",
   };
+}
+
+/** A post's video cover as a file, so an edit keeps it; null when it has none. */
+export async function loadPostCover(post: SocialPost): Promise<File | null> {
+  const url = post.social_post_variants.flatMap((variant) => variant.social_post_assets ?? []).find((asset) => asset.thumbnail_url)?.thumbnail_url;
+  if (!url) return null;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("The video's cover could not be loaded.");
+  const blob = await response.blob();
+  return new File([blob], "cover.jpg", { type: blob.type || "image/jpeg" });
 }
 
 /**
@@ -221,12 +243,12 @@ export function useCreateSocialPost() {
       const fields = { category: draft.category ?? null, title: draft.title.trim(), internal_notes: draft.notes.trim() || null, scheduled_timezone: draft.timezone };
 
       let post: { id: string };
-      let previousFiles: { storage_path: string | null; public_url: string }[] = [];
+      let previousFiles: { storage_path: string | null; public_url: string; thumbnail_url: string | null }[] = [];
       if (postId) {
         const { data: previous, error: previousError } = await db.from("social_post_variants")
-          .select("id, social_post_assets(storage_path, public_url)").eq("social_post_id", postId);
+          .select("id, social_post_assets(storage_path, public_url, thumbnail_url)").eq("social_post_id", postId);
         if (previousError) throw saveError(previousError);
-        previousFiles = (previous || []).flatMap((variant: { social_post_assets: { storage_path: string | null; public_url: string }[] }) =>
+        previousFiles = (previous || []).flatMap((variant: { social_post_assets: { storage_path: string | null; public_url: string; thumbnail_url: string | null }[] }) =>
           variant.social_post_assets || []);
         post = { id: postId };
       } else {
@@ -240,15 +262,24 @@ export function useCreateSocialPost() {
       const stored: string[] = [];
       try {
         const uploaded = await uploadAssets(org.id, post.id, draft.files, stored);
+        // The cover belongs to the post's first video, as a JPEG: Instagram takes
+        // no other format for a Reel cover. Both platforms get the same file.
+        const firstVideo = uploaded.find((asset) => asset.file.type.startsWith("video/"));
+        const cover = firstVideo && draft.cover
+          ? await uploadAsset(org.id, post.id, await instagramImage(draft.cover), firstVideo.position, stored)
+          : null;
         const { data: accounts, error: accountError } = await db.from("social_accounts").select("id,platform").in("id", draft.accountIds).eq("org_id", org.id);
         if (accountError) throw accountError;
         const scheduledUtc = schedule ? zonedDateTimeToUtc(draft.scheduledLocal, draft.timezone) : null;
+        const audioName = draft.instagramFormat === "reel" ? draft.audioName.trim().slice(0, 100) : "";
         const variants = (accounts || []).map((account: { id: string; platform: SocialPlatform }) => ({
           org_id: org.id, social_post_id: post.id, social_account_id: account.id, platform: account.platform,
           format: account.platform === "facebook" ? draft.facebookFormat : draft.instagramFormat,
           caption: account.platform === "facebook" ? draft.facebookCaption : draft.instagramCaption,
           link_url: account.platform === "facebook" && draft.linkUrl ? draft.linkUrl : null,
           scheduled_for_utc: scheduledUtc,
+          // Sent only when set, so posts still save where its column is not added yet.
+          ...(account.platform === "instagram" && audioName ? { audio_name: audioName } : {}),
         }));
         let savedVariants = variants.map((variant: typeof variants[number]) => ({ ...variant, id: crypto.randomUUID() }));
         if (!postId) {
@@ -263,6 +294,7 @@ export function useCreateSocialPost() {
           org_id: org.id, post_variant_id: variant.id, storage_path: asset.path, public_url: asset.url,
           position: asset.position, media_type: asset.file.type.startsWith("video/") ? "video" : "image",
           mime_type: asset.file.type, file_size_bytes: asset.file.size,
+          thumbnail_url: cover && asset.position === firstVideo?.position ? cover.url : null,
         })));
         if (postId) {
           const { error } = await db.rpc("social_save_post_edit", {
@@ -288,6 +320,14 @@ export function useCreateSocialPost() {
         const used = new Set((stillUsed || []).map((asset: { public_url: string }) => asset.public_url));
         const unused = [...new Set(previousFiles.filter((file) => file.storage_path && !used.has(file.public_url)).map((file) => file.storage_path as string))];
         if (!usageError && unused.length) await supabase.storage.from("social-media").remove(unused).catch(() => undefined);
+        // A replaced cover goes the same way, unless a duplicate still shows it.
+        const covers = [...new Set(previousFiles.map((file) => file.thumbnail_url).filter((url): url is string => Boolean(url)))];
+        if (covers.length) {
+          const { data: coversUsed, error: coverError } = await db.from("social_post_assets").select("thumbnail_url").in("thumbnail_url", covers);
+          const kept = new Set((coversUsed || []).map((asset: { thumbnail_url: string }) => asset.thumbnail_url));
+          const gone = covers.filter((url) => !kept.has(url)).map(socialStoragePath).filter((path): path is string => Boolean(path));
+          if (!coverError && gone.length) await supabase.storage.from("social-media").remove(gone).catch(() => undefined);
+        }
       }
 
       if (schedule && !postId) {
@@ -346,6 +386,7 @@ export function useSocialAction() {
         const variants = post.social_post_variants.map((variant) => ({
           org_id: org.id, social_post_id: copy.id, social_account_id: variant.social_account_id,
           platform: variant.platform, format: variant.format, caption: variant.caption,
+          ...(variant.audio_name ? { audio_name: variant.audio_name } : {}),
         }));
         const { data: saved, error: variantError } = await db.from("social_post_variants").insert(variants).select("id,platform");
         if (variantError) throw variantError;
@@ -354,7 +395,7 @@ export function useSocialAction() {
           return (source?.social_post_assets || []).map((asset) => ({
             org_id: org.id, post_variant_id: variant.id, public_url: asset.public_url,
             storage_path: asset.storage_path, mime_type: asset.mime_type,
-            position: asset.position, media_type: asset.media_type,
+            position: asset.position, media_type: asset.media_type, thumbnail_url: asset.thumbnail_url ?? null,
           }));
         });
         if (assets.length) await db.from("social_post_assets").insert(assets);

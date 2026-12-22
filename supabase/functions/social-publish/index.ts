@@ -22,7 +22,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { ...cors, "Content-Type": "application/json" },
 });
 
-type Asset = { public_url: string; media_type: "image" | "video"; position: number };
+/** thumbnail_url is the video's cover, when one was chosen. */
+type Asset = { public_url: string; media_type: "image" | "video"; position: number; thumbnail_url: string | null };
 type Variant = {
   id: string;
   org_id: string;
@@ -31,10 +32,26 @@ type Variant = {
   format: "text" | "link" | "image" | "video" | "carousel" | "reel";
   caption: string;
   link_url: string | null;
+  /** Instagram's name for a Reel's sound. */
+  audio_name: string | null;
   provider_container_id: string | null;
   provider_post_id: string | null;
   social_account_id: string;
 };
+
+/**
+ * A cover Meta refused, or could not process: the post goes out with Meta's
+ * own frame instead, and the activity log says so. A cover is a nicety; losing
+ * the post over one is not.
+ */
+const coverRefused = (error: unknown) => classifyMetaFailure(error) === "permanent";
+
+/** The cover as a file: Facebook takes a video's thumbnail only as an upload. */
+async function coverFile(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new MetaApiError("The cover image could not be read", { status: 400 });
+  return await response.blob();
+}
 
 async function publishFacebook(account: any, variant: Variant, assets: Asset[], token: string) {
   let path = `/${account.page_id}/feed`;
@@ -46,13 +63,30 @@ async function publishFacebook(account: any, variant: Variant, assets: Asset[], 
     body.set("caption", variant.caption || "");
     body.delete("message");
   }
+  let coverDropped = false;
+  let sent: Awaited<ReturnType<typeof graphRequest>>;
   if (variant.format === "video") {
     path = `/${account.page_id}/videos`;
-    body.set("file_url", assets[0].public_url);
-    body.set("description", variant.caption || "");
-    body.delete("message");
+    const video = (withCover: Blob | null) => {
+      const fields: [string, string][] = [["file_url", assets[0].public_url], ["description", variant.caption || ""], ["published", "true"]];
+      if (!withCover) return new URLSearchParams(fields);
+      const form = new FormData();
+      for (const [key, value] of fields) form.set(key, value);
+      form.set("thumb", withCover, "cover.jpg");
+      return form;
+    };
+    const cover = assets[0].thumbnail_url;
+    try {
+      sent = await graphRequest(path, token, { method: "POST", body: video(cover ? await coverFile(cover) : null) });
+    } catch (error) {
+      if (!cover || !coverRefused(error)) throw error;
+      coverDropped = true;
+      sent = await graphRequest(path, token, { method: "POST", body: video(null) });
+    }
+  } else {
+    sent = await graphRequest(path, token, { method: "POST", body });
   }
-  const { data, requestId } = await graphRequest(path, token, { method: "POST", body });
+  const { data, requestId } = sent;
   const postId = data.post_id || data.id;
   let permalink: string | null = null;
   if (postId) {
@@ -63,7 +97,7 @@ async function publishFacebook(account: any, variant: Variant, assets: Asset[], 
       if (permalink?.startsWith("/")) permalink = `https://www.facebook.com${permalink}`;
     } catch { /* The provider id is still authoritative. */ }
   }
-  return { postId, permalink, requestId, containerId: null };
+  return { postId, permalink, requestId, containerId: null, coverDropped };
 }
 
 async function waitForContainer(containerId: string, token: string) {
@@ -96,6 +130,28 @@ async function createInstagramItem(accountId: string, asset: Asset, token: strin
 async function publishInstagram(db: any, account: any, variant: Variant, assets: Asset[], token: string) {
   const accountId = account.instagram_business_account_id || account.provider_account_id;
   let containerId = variant.provider_container_id;
+  // A Reel's cover (cover_url) and the name of its sound (audio_name). Instagram
+  // takes a cover for Reels only, not for a video inside a carousel.
+  const single = async (withCover: boolean) => {
+    const asset = assets[0];
+    const body = new URLSearchParams({ caption: variant.caption || "" });
+    if (variant.format === "reel" || asset.media_type === "video") {
+      body.set("video_url", asset.public_url);
+      body.set("media_type", "REELS");
+      body.set("share_to_feed", "true");
+      if (withCover && asset.thumbnail_url) body.set("cover_url", asset.thumbnail_url);
+      if (variant.audio_name) body.set("audio_name", variant.audio_name);
+    } else {
+      body.set("image_url", asset.public_url);
+    }
+    const result = await graphRequest(`/${accountId}/media`, token, { method: "POST", body });
+    return result.data.id as string | undefined;
+  };
+  const persist = (id: string) => db.from("social_post_variants").update({ provider_container_id: id }).eq("id", variant.id);
+  const reelCover = variant.format !== "carousel" && (variant.format === "reel" || assets[0]?.media_type === "video") && Boolean(assets[0]?.thumbnail_url);
+  // Only a container made here with the cover can be blamed on it.
+  let usedCover = false;
+  let coverDropped = false;
   if (!containerId) {
     if (variant.format === "carousel") {
       const children: string[] = [];
@@ -108,24 +164,33 @@ async function publishInstagram(db: any, account: any, variant: Variant, assets:
       const result = await graphRequest(`/${accountId}/media`, token, { method: "POST", body });
       containerId = result.data.id;
     } else {
-      const asset = assets[0];
-      const body = new URLSearchParams({ caption: variant.caption || "" });
-      if (variant.format === "reel" || asset.media_type === "video") {
-        body.set("video_url", asset.public_url);
-        body.set("media_type", "REELS");
-        body.set("share_to_feed", "true");
-      } else {
-        body.set("image_url", asset.public_url);
+      usedCover = reelCover;
+      try {
+        containerId = await single(usedCover) ?? null;
+      } catch (error) {
+        if (!usedCover || !coverRefused(error)) throw error;
+        usedCover = false;
+        coverDropped = true;
+        containerId = await single(false) ?? null;
       }
-      const result = await graphRequest(`/${accountId}/media`, token, { method: "POST", body });
-      containerId = result.data.id;
     }
     if (!containerId) throw new MetaApiError("Instagram did not return a media container", { status: 502, isTransient: true });
     // Persist before media_publish. If the provider response is lost later, a
     // retry can inspect/reuse this container rather than creating a duplicate.
-    await db.from("social_post_variants").update({ provider_container_id: containerId }).eq("id", variant.id);
+    await persist(containerId);
   }
-  await waitForContainer(containerId, token);
+  try {
+    await waitForContainer(containerId, token);
+  } catch (error) {
+    if (!usedCover || !coverRefused(error)) throw error;
+    // Instagram took the cover but could not process the Reel: once more
+    // without it, so the cover cannot be what stops the post.
+    coverDropped = true;
+    containerId = await single(false) ?? null;
+    if (!containerId) throw new MetaApiError("Instagram did not return a media container", { status: 502, isTransient: true });
+    await persist(containerId);
+    await waitForContainer(containerId, token);
+  }
   const body = new URLSearchParams({ creation_id: containerId });
   const { data, requestId } = await graphRequest(`/${accountId}/media_publish`, token, { method: "POST", body });
   const postId = data.id;
@@ -136,7 +201,7 @@ async function publishInstagram(db: any, account: any, variant: Variant, assets:
       permalink = lookup.data.permalink || null;
     } catch { /* The provider id is still authoritative. */ }
   }
-  return { postId, permalink, requestId, containerId };
+  return { postId, permalink, requestId, containerId, coverDropped };
 }
 
 async function refreshPostAggregate(db: any, postId: string) {
@@ -195,7 +260,7 @@ async function processJob(db: any, job: any, fromScheduler: boolean) {
     const [{ data: account }, { data: credential }, { data: assets }] = await Promise.all([
       db.from("social_accounts").select("*").eq("id", variant.social_account_id).single(),
       db.from("social_account_credentials").select("encrypted_access_token").eq("social_account_id", variant.social_account_id).single(),
-      db.from("social_post_assets").select("public_url,media_type,position").eq("post_variant_id", variant.id).order("position"),
+      db.from("social_post_assets").select("public_url,media_type,position,thumbnail_url").eq("post_variant_id", variant.id).order("position"),
     ]);
     if (!account || account.status !== "active" || !credential) {
       throw new MetaApiError("The destination account must be reconnected", { status: 401, code: 190 });
@@ -220,6 +285,12 @@ async function processJob(db: any, job: any, fromScheduler: boolean) {
       org_id: job.org_id, entity_type: "social_post_variant", entity_id: variant.id,
       action: "published", metadata: { platform: variant.platform, provider_post_id: result.postId },
     });
+    if (result.coverDropped) {
+      await db.from("social_activity_log").insert({
+        org_id: job.org_id, entity_type: "social_post_variant", entity_id: variant.id,
+        action: "cover_not_used", metadata: { platform: variant.platform, provider_post_id: result.postId },
+      });
+    }
     await refreshPostAggregate(db, variant.social_post_id);
     return { job: job.id, status: "published" };
   } catch (error) {

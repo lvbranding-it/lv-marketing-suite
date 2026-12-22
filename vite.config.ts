@@ -20,4 +20,9 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  // ffmpeg.wasm starts its own worker from its package files, which the
+  // dependency pre-bundler would move away from it (src/lib/socialAudio.ts).
+  optimizeDeps: {
+    exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/util"],
+  },
 });

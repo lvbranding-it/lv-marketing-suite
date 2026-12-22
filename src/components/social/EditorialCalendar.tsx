@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { useSocialCalendarActions, type SocialPost, type SocialVariant } from "@/hooks/useSocialPublisher";
+import { useSocialCalendarActions, type SocialAccount, type SocialPost, type SocialVariant } from "@/hooks/useSocialPublisher";
 import { canEditPost, formatSocialDate, postLink, SOCIAL_STATUS_META, type SocialWorkflowStatus } from "@/lib/socialPublisher";
 import { categoryMeta, contentMix, socialDay, SOCIAL_CATEGORIES, type SocialCategory } from "@/lib/socialCategories";
+import { socialBrands, type SocialBrand } from "@/lib/socialBrands";
 import { cn } from "@/lib/utils";
 import { CategoryBadge, CategorySelect } from "./SocialCategorySelect";
 
@@ -38,11 +39,27 @@ function cardTextColor(hex: string) {
 
 type Entry = { post: SocialPost; variant: SocialVariant };
 
-export default function EditorialCalendar({ posts, timezone, canManage, onEdit }: { posts: SocialPost[]; timezone: string; canManage: boolean; onEdit: (post: SocialPost) => void }) {
+/** A brand's picture, or its first letter when Meta gave none. */
+function BrandAvatar({ name, imageUrl, className }: { name: string; imageUrl: string | null; className?: string }) {
+  return imageUrl
+    ? <img src={imageUrl} alt="" className={cn("shrink-0 rounded-full bg-muted object-cover", className)} />
+    : <span aria-hidden className={cn("grid shrink-0 place-items-center rounded-full bg-muted text-[9px] font-semibold uppercase text-muted-foreground", className)}>{name.trim().charAt(0) || "?"}</span>;
+}
+
+/**
+ * The publishing calendar: a month of scheduled posts, coloured by category,
+ * filtered by brand and category.
+ *
+ * A Facebook Page and its linked Instagram account are one brand. With more
+ * than one brand on the calendar, chips above it show one at a time, and every
+ * card names its account, so a client's posts are not mistaken for another's.
+ */
+export default function EditorialCalendar({ posts, accounts, timezone, canManage, onEdit }: { posts: SocialPost[]; accounts: SocialAccount[]; timezone: string; canManage: boolean; onEdit: (post: SocialPost) => void }) {
   const today = socialDay(new Date().toISOString(), timezone);
   const [month, setMonth] = useState(() => startOfMonth(new Date(`${today}T12:00:00`)));
   const [openDays, setOpenDays] = useState<Set<string>>(() => new Set());
   const [filter, setFilter] = useState("all");
+  const [brandKey, setBrandKey] = useState("all");
   const [dragging, setDragging] = useState<Entry | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [organizing, setOrganizing] = useState<Entry | null>(null);
@@ -53,7 +70,23 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
   const moving = useRef(false);
   const { toast } = useToast();
   const monthKey = format(month, "yyyy-MM");
-  const mix = useMemo(() => contentMix(posts, monthKey, timezone), [posts, monthKey, timezone]);
+  // The brands with posts here, and any switched on for publishing, so a new
+  // client shows before its first post.
+  const brands = useMemo(() => {
+    const used = new Set(posts.flatMap((post) => post.social_post_variants.map((variant) => variant.social_account_id)));
+    return socialBrands(accounts.filter((account) => used.has(account.id) || account.is_selected));
+  }, [accounts, posts]);
+  const brand: SocialBrand | undefined = brands.find((item) => item.key === brandKey);
+  const inBrand = (variant: SocialVariant) => !brand || brand.accountIds.includes(variant.social_account_id);
+  // Each post narrowed to the brand's channels, for the content mix. Calendar
+  // entries keep the whole post: moving a post moves all of its channels.
+  const brandPosts = useMemo(() => (brand
+    ? posts.map((post) => ({ ...post, social_post_variants: post.social_post_variants.filter((variant) => brand.accountIds.includes(variant.social_account_id)) }))
+      .filter((post) => post.social_post_variants.length)
+    : posts), [brand, posts]);
+  const mix = useMemo(() => contentMix(brandPosts, monthKey, timezone), [brandPosts, monthKey, timezone]);
+  const monthCount = (item: SocialBrand) => posts.reduce((total, post) => total + post.social_post_variants.filter((variant) =>
+    item.accountIds.includes(variant.social_account_id) && variant.scheduled_for_utc && socialDay(variant.scheduled_for_utc, timezone).startsWith(monthKey)).length, 0);
   const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(month)); const end = endOfWeek(endOfMonth(month)); const result: Date[] = [];
     for (let day = start; day <= end; day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) result.push(day);
@@ -64,14 +97,16 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
     for (const post of posts) {
       if (filter !== "all" && (post.category ?? "unassigned") !== filter) continue;
       for (const variant of post.social_post_variants) {
-        if (!variant.scheduled_for_utc) continue;
+        if (!variant.scheduled_for_utc || !inBrand(variant)) continue;
         const day = socialDay(variant.scheduled_for_utc, timezone);
         result.set(day, [...(result.get(day) ?? []), { post, variant }]);
       }
     }
     for (const items of result.values()) items.sort((a, b) => Date.parse(a.variant.scheduled_for_utc!) - Date.parse(b.variant.scheduled_for_utc!));
     return result;
-  }, [posts, filter, timezone]);
+    // inBrand reads brand, which is listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posts, filter, timezone, brand]);
   const move = async (entry: Entry, date: string) => {
     if (moving.current || busy || !canMove(entry.post, canManage) || !date || date === socialDay(entry.variant.scheduled_for_utc!, timezone)) return;
     moving.current = true;
@@ -99,6 +134,28 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
         <div className="flex shrink-0 gap-1"><Button aria-label="Previous month" size="icon" variant="outline" onClick={() => setMonth(subMonths(month, 1))}><ChevronLeft className="h-4 w-4" /></Button><Button size="sm" variant="outline" onClick={() => setMonth(startOfMonth(new Date(`${today}T12:00:00`)))}>Today</Button><Button aria-label="Next month" size="icon" variant="outline" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="h-4 w-4" /></Button></div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {brands.length > 1 && (
+          <div role="radiogroup" aria-label="Brand" className="flex flex-wrap gap-1.5">
+            <button type="button" role="radio" aria-checked={!brand} onClick={() => setBrandKey("all")}
+              className={cn("rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", !brand ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>All brands</button>
+            {brands.map((item) => {
+              const chosen = brand?.key === item.key;
+              return (
+                <button key={item.key} type="button" role="radio" aria-checked={chosen} onClick={() => setBrandKey(item.key)}
+                  title={`${item.name}: ${item.platforms.map((platform) => (platform === "facebook" ? "Facebook" : "Instagram")).join(" and ")}`}
+                  className={cn("flex max-w-60 items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", chosen ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary" : "bg-background hover:bg-muted")}>
+                  <BrandAvatar name={item.name} imageUrl={item.imageUrl} className="h-6 w-6" />
+                  <span className="truncate">{item.name}</span>
+                  <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
+                    {item.platforms.includes("facebook") && <Facebook className="h-3 w-3" aria-label="Facebook" />}
+                    {item.platforms.includes("instagram") && <Instagram className="h-3 w-3" aria-label="Instagram" />}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{monthCount(item)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3"><Select value={filter} onValueChange={setFilter}><SelectTrigger aria-label="Filter by category" className="w-full sm:w-72"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All categories</SelectItem><SelectItem value="unassigned">Unassigned</SelectItem>{SOCIAL_CATEGORIES.map((item) => <SelectItem value={item.id} key={item.id}><CategoryBadge value={item.id} /></SelectItem>)}</SelectContent></Select>{busy && <span role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Saving calendar…</span>}</div>
         <div className="overflow-x-auto rounded-lg border" aria-label="Publishing calendar"><div className="grid min-w-[770px] grid-cols-7">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <div key={day} className="border-b border-r bg-muted/40 p-2 text-center text-xs font-medium text-muted-foreground">{day}</div>)}
@@ -115,7 +172,8 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
                 const editable = canEditPost(post.workflow_status, post.social_post_variants.some((item) => item.provider_post_id), canManage);
                 const Icon = variant.platform === "facebook" ? Facebook : Instagram;
                 const status = SOCIAL_STATUS_META[variant.publication_status as SocialWorkflowStatus]?.label ?? variant.publication_status;
-                const content = <><p className={cn("truncate font-semibold", variant.publication_status === "canceled" && "line-through")}>{post.title}</p><p className="mt-0.5 flex items-center gap-1"><Icon aria-label={variant.platform} className="h-3 w-3 shrink-0" />{formatSocialDate(variant.scheduled_for_utc!, timezone, { month: undefined, day: undefined, hour: "numeric", minute: "2-digit" })}</p><p className="mt-1 truncate">{meta?.label ?? "Unassigned"}</p><p>{status}</p></>;
+                const account = variant.social_accounts;
+                const content = <><p className={cn("truncate font-semibold", variant.publication_status === "canceled" && "line-through")}>{post.title}</p><p className="mt-0.5 flex min-w-0 items-center gap-1" title={account?.display_name}><BrandAvatar name={account?.display_name ?? ""} imageUrl={account?.profile_image_url ?? null} className="h-3.5 w-3.5 ring-1 ring-black/10" /><span className="truncate">{account?.display_name ?? "Unknown account"}</span></p><p className="mt-0.5 flex items-center gap-1"><Icon aria-label={variant.platform} className="h-3 w-3 shrink-0" />{formatSocialDate(variant.scheduled_for_utc!, timezone, { month: undefined, day: undefined, hour: "numeric", minute: "2-digit" })}</p><p className="mt-1 truncate">{meta?.label ?? "Unassigned"}</p><p>{status}</p></>;
                 return <div key={variant.id} data-calendar-entry={variant.id} draggable={movable} title={moveBlockReason(post, canManage) ?? "Drag to another day to move all channels"}
                   onDragStart={(event) => { if (!movable) { event.preventDefault(); return; } event.dataTransfer.setData("text/plain", post.id); event.dataTransfer.effectAllowed = "move"; setDragging(entry); }}
                   onDragEnd={() => { setDragging(null); setOver(null); }}
@@ -131,7 +189,7 @@ export default function EditorialCalendar({ posts, timezone, canManage, onEdit }
         </div></div>
       </CardContent>
     </Card>
-    <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Content mix · {format(month, "MMMM")}</CardTitle><p className="text-xs text-muted-foreground">{mix.total} unique posts in this month with the current channel/status filters. Each post counts once across channels. Canceled posts are excluded; unassigned posts count toward the total. Category filtering only changes the calendar.</p></CardHeader><CardContent className="space-y-4">
+    <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Content mix · {format(month, "MMMM")}</CardTitle><p className="text-xs text-muted-foreground">{mix.total} unique posts in this month{brand ? ` for ${brand.name}` : ""} with the current brand, channel and status filters. Each post counts once across channels. Canceled posts are excluded; unassigned posts count toward the total. Category filtering only changes the calendar.</p></CardHeader><CardContent className="space-y-4">
       {!mix.total && <p className="text-sm text-muted-foreground">No dated posts this month. Schedule posts and assign categories to start tracking your mix.</p>}
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">{SOCIAL_CATEGORIES.map((item) => {
         const count = mix.counts.get(item.id) ?? 0; const percent = mix.total ? Math.round(count / mix.total * 100) : 0;

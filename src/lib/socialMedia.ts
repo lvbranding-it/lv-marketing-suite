@@ -105,3 +105,12 @@ export async function instagramImage(file: File): Promise<File> {
   }
   throw new Error(`${file.name} is still over 8 MB as a JPEG. Use a smaller image for Instagram.`);
 }
+
+/** Where a file in the public social-media bucket is stored, from its public address. */
+export function socialStoragePath(publicUrl: string): string | null {
+  const marker = "/storage/v1/object/public/social-media/";
+  const at = publicUrl.indexOf(marker);
+  if (at < 0) return null;
+  const path = publicUrl.slice(at + marker.length).split(/[?#]/)[0];
+  return path ? decodeURIComponent(path) : null;
+}

@@ -27,7 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useOrg } from "@/hooks/useOrg";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
-  draftFromPost, loadPostMedia,
+  draftFromPost, loadPostCover, loadPostMedia,
   useCreateSocialPost, useSocialAction, useSocialPublisherData,
   type ComposerDraft, type SocialAccount, type SocialPost, type SocialVariant,
 } from "@/hooks/useSocialPublisher";
@@ -41,13 +41,14 @@ import EditorialCalendar from "@/components/social/EditorialCalendar";
 import { CategorySelect, CategoryBadge } from "@/components/social/SocialCategorySelect";
 import SocialPostPreview from "@/components/social/SocialPostPreview";
 import ComposerMediaPicker from "@/components/social/ComposerMediaPicker";
+import CoverPicker, { useFileUrl } from "@/components/social/CoverPicker";
 import { useMediaPreviews } from "@/hooks/useMediaPreviews";
 
 const TIMEZONE = "America/Chicago";
 const EMPTY_DRAFT: ComposerDraft = {
   category: null, title: "", notes: "", accountIds: [], facebookCaption: "", instagramCaption: "",
   facebookFormat: "image", instagramFormat: "image", linkUrl: "",
-  scheduledLocal: defaultScheduleValue(), timezone: TIMEZONE, files: [],
+  scheduledLocal: defaultScheduleValue(), timezone: TIMEZONE, files: [], cover: null, audioName: "",
 };
 
 function PlatformIcon({ platform, className }: { platform: SocialPlatform; className?: string }) {
@@ -148,8 +149,8 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     setSchedule(editing.workflow_status === "scheduled" && canSchedule && !approvalRequired);
     setErrors([]);
     setLoadingMedia(true);
-    loadPostMedia(editing)
-      .then((files) => { if (!cancelled) setDraft((current) => ({ ...current, files })); })
+    Promise.all([loadPostMedia(editing), loadPostCover(editing)])
+      .then(([files, cover]) => { if (!cancelled) setDraft((current) => ({ ...current, files, cover })); })
       .catch((error) => { if (!cancelled) setErrors([error instanceof Error ? error.message : "The post's media could not be loaded."]); })
       .finally(() => { if (!cancelled) setLoadingMedia(false); });
     return () => { cancelled = true; };
@@ -165,7 +166,7 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     setErrors([]);
     try {
       const saved = localStorage.getItem(storageKey);
-      if (saved) setDraft({ ...EMPTY_DRAFT, ...JSON.parse(saved), files: [], timezone });
+      if (saved) setDraft({ ...EMPTY_DRAFT, ...JSON.parse(saved), files: [], cover: null, timezone });
       else setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone });
     } catch { setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone }); }
   }, [open, storageKey, timezone, editing]);
@@ -174,15 +175,21 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
   useEffect(() => {
     if (!open || editing) return;
     const timer = window.setTimeout(() => {
-      localStorage.setItem(storageKey, JSON.stringify({ ...draft, files: [] }));
+      localStorage.setItem(storageKey, JSON.stringify({ ...draft, files: [], cover: null }));
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draft, open, storageKey, editing]);
 
   const selected = accounts.filter((account) => draft.accountIds.includes(account.id));
   const formats = Object.fromEntries(selected.map((account) => [account.platform, account.platform === "facebook" ? draft.facebookFormat : draft.instagramFormat]));
-  const previews = useMediaPreviews(draft.files);
+  const mediaPreviews = useMediaPreviews(draft.files);
   const hasInstagram = selected.some((account) => account.platform === "instagram");
+  // The cover goes with the first video, to a Facebook video and an Instagram Reel.
+  const videoIndex = draft.files.findIndex((file) => file.type.startsWith("video/"));
+  const coverFacebook = videoIndex >= 0 && selected.some((account) => account.platform === "facebook") && draft.facebookFormat === "video";
+  const coverInstagram = videoIndex >= 0 && hasInstagram && draft.instagramFormat === "reel";
+  const coverUrl = useFileUrl(coverFacebook || coverInstagram ? draft.cover : null);
+  const previews = coverUrl ? mediaPreviews.map((preview, index) => (index === videoIndex ? { ...preview, poster: coverUrl } : preview)) : mediaPreviews;
   // The time the previews show: the scheduled one, read as written, or "Just now".
   const previewWhen = (() => {
     const match = schedule && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(draft.scheduledLocal);
@@ -252,6 +259,13 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
               <div className="space-y-3 rounded-xl border p-4">
                 <div className="flex items-center justify-between"><Label className="flex items-center gap-2"><Instagram className="h-4 w-4 text-[#C13584]" />Instagram version</Label><Select value={draft.instagramFormat} onValueChange={(value) => setDraft({ ...draft, instagramFormat: value })}><SelectTrigger className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="image">Feed image</SelectItem><SelectItem value="carousel">Carousel</SelectItem><SelectItem value="reel">Reel</SelectItem></SelectContent></Select></div>
                 <Textarea value={draft.instagramCaption} onChange={(event) => setDraft({ ...draft, instagramCaption: event.target.value })} rows={5} placeholder="Write the Instagram caption and hashtags…" />
+                {draft.instagramFormat === "reel" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reel-audio-name" className="text-xs">Audio name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                    <Input id="reel-audio-name" value={draft.audioName} maxLength={100} onChange={(event) => setDraft({ ...draft, audioName: event.target.value })} placeholder="LV Branding · Brand story" />
+                    <p className="text-[11px] text-muted-foreground">Shown on the Reel instead of "Original audio". Instagram lets it be set only once.</p>
+                  </div>
+                )}
               </div>
             )}
             <div className="space-y-2">
@@ -267,6 +281,15 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
                 instagramFeed={hasInstagram && ["image", "carousel"].includes(draft.instagramFormat)}
               />
             </div>
+            {(coverFacebook || coverInstagram) && (
+              <CoverPicker
+                videoUrl={mediaPreviews[videoIndex]?.url ?? null}
+                cover={draft.cover}
+                onChange={(cover) => setDraft((current) => ({ ...current, cover }))}
+                facebook={coverFacebook}
+                instagram={coverInstagram}
+              />
+            )}
             <div className="space-y-2"><Label>Internal notes</Label><Textarea value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} rows={2} placeholder="Context for reviewers (never published)" /></div>
           </div>
           <div className="min-w-0 space-y-5 bg-muted/30 p-4 sm:p-6">
@@ -508,7 +531,7 @@ export default function SocialPublisher() {
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Scheduled" value={counts.scheduled} detail="Queued across all channels" /><Metric label="Awaiting review" value={counts.review} detail="Ready for an approver" /><Metric label="Published" value={counts.published} detail="Completed publishing sets" tone="green" /><Metric label="Needs attention" value={counts.attention} detail="Failures or reconnects" tone={counts.attention ? "red" : "default"} /></div>
     <Tabs defaultValue="content" className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="calendar">Calendar</TabsTrigger><TabsTrigger value="operations">Operations</TabsTrigger><TabsTrigger value="connections">Connections</TabsTrigger></TabsList><div className="flex gap-2"><Select value={channelFilter} onValueChange={setChannelFilter}><SelectTrigger className="w-36 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="facebook">Facebook</SelectItem><SelectItem value="instagram">Instagram</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-40 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="in_review">In review</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Published</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select></div></div>
       <TabsContent value="content" className="space-y-3">{!data.isLoading && filtered.length > 0 && pagination}<div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{data.isLoading ? <div className="col-span-full grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : filtered.length ? visiblePosts.map((post) => <PostCard key={post.id} post={post} canApprove={isManagerOrAbove} canSchedule={isManagerOrAbove && (!value?.settings?.approval_required || post.workflow_status === "approved")} onAction={(action) => run(actions.transition.mutateAsync({ postId: post.id, action }), action === "approve" ? "Post approved." : action === "submit" ? "Post submitted for review." : action === "cancel" ? "Post canceled." : "Changes requested.")} onDuplicate={() => run(actions.duplicate.mutateAsync(post), "Draft duplicated.")} onSchedule={() => setSchedulePost(post)} onRetry={(jobId) => run(actions.retry.mutateAsync(jobId), "Failed channel processed again.")} onEdit={() => setEditPost(post)} />) : <div className="col-span-full rounded-2xl border border-dashed bg-background p-12 text-center"><Sparkles className="mx-auto h-9 w-9 text-muted-foreground/50" /><h3 className="mt-4 font-semibold">{posts.length ? "No matching posts" : "Your content calendar starts here"}</h3><p className="mt-2 text-sm text-muted-foreground">{posts.length ? "Try another channel or status to find your content." : "Create separate Facebook and Instagram versions under one post."}</p>{posts.length ? <Button variant="outline" className="mt-5" onClick={() => { setChannelFilter("all"); setStatusFilter("all"); }}>Clear filters</Button> : <Button className="mt-5" onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create first post</Button>}</div>}</div>{!data.isLoading && filtered.length > pageSize && pagination}</TabsContent>
-      <TabsContent value="calendar"><EditorialCalendar posts={filtered} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} /></TabsContent>
+      <TabsContent value="calendar"><EditorialCalendar posts={filtered} accounts={value?.accounts || []} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} /></TabsContent>
       <TabsContent value="operations"><div className="grid gap-4 lg:grid-cols-[1.2fr_.8fr]"><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Publishing jobs</CardTitle></CardHeader><CardContent className="space-y-2">{posts.flatMap((post) => post.social_post_variants.flatMap((variant) => (variant.social_publish_jobs || []).map((job) => ({ post, variant, job })))).sort((a, b) => b.job.id.localeCompare(a.job.id)).map(({ post, variant, job }) => <div key={job.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><PlatformIcon platform={variant.platform} className="h-5 w-5" /><div><p className="text-sm font-medium">{post.title}</p><p className="text-xs text-muted-foreground">Attempt {job.attempt_count} · <span className="capitalize">{job.status}</span></p></div></div>{job.status === "failed" && isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => run(actions.retry.mutateAsync(job.id), "Channel retried.")}><RotateCcw className="mr-2 h-3.5 w-3.5" />Retry</Button>}</div>)}{!posts.some((post) => post.social_post_variants.some((variant) => variant.social_publish_jobs?.length)) && <p className="py-10 text-center text-sm text-muted-foreground">No publishing jobs yet.</p>}</CardContent></Card><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Recent activity</CardTitle></CardHeader><CardContent className="space-y-4">{(value?.activity || []).map((event: any) => <div key={event.id} className="flex gap-3"><div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" /><div><p className="text-sm font-medium capitalize">{String(event.action).replaceAll("_", " ")}</p><p className="text-xs text-muted-foreground">{format(new Date(event.created_at), "MMM d, h:mm a")}</p></div></div>)}{!value?.activity?.length && <p className="text-sm text-muted-foreground">Activity appears here as your team works.</p>}</CardContent></Card></div></TabsContent>
       <TabsContent value="connections"><ConnectionsPanel accounts={value?.accounts || []} connection={value?.connection} canManage={isAdmin} approvalRequired={value?.settings?.approval_required || false} onApprovalChange={setApprovalRequired} onAccountSelection={(accountId, selected) => run(actions.selectAccount.mutateAsync({ accountId, selected }), selected ? "Destination enabled." : "Destination disabled.")} busy={actions.connect.isPending || actions.sync.isPending || actions.disconnect.isPending} onConnect={() => run(actions.connect.mutateAsync(), "Opening Meta authorization…")} onSync={() => run(actions.sync.mutateAsync(), "Meta accounts synchronized.")} onDisconnect={() => run(actions.disconnect.mutateAsync(), "Meta disconnected.")} /></TabsContent>
     </Tabs>

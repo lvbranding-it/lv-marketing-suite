@@ -1,9 +1,10 @@
 import { useState, type DragEvent } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Play, Upload, X } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Music, Play, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { instagramRatioProblem, needsInstagramCopy } from "@/lib/socialMedia";
 import { mediaFileKey } from "@/hooks/useMediaPreviews";
 import type { PreviewMedia } from "./SocialPostPreview";
+import AddMusicDialog from "./AddMusicDialog";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,video/mp4,video/quicktime";
 const ACCEPTED = new Set(ACCEPT.split(","));
@@ -22,9 +23,17 @@ interface ComposerMediaPickerProps {
  * The post's images and video: added by choosing or dropping files, each
  * shown with its thumbnail, removable, and in the order a carousel uses.
  * Choosing more files used to replace the ones already chosen.
+ *
+ * A video can have music mixed into it (AddMusicDialog), which replaces it in
+ * the post; the original is kept here so the music can be taken out again.
  */
 export default function ComposerMediaPicker({ files, previews, onChange, instagramFeed, instagram }: ComposerMediaPickerProps) {
   const [dragging, setDragging] = useState(false);
+  const [musicFor, setMusicFor] = useState<number | null>(null);
+  // Each mixed video's original, by the mixed file's key.
+  const [originals, setOriginals] = useState<Map<string, File>>(() => new Map());
+  const originalOf = (file: File) => originals.get(mediaFileKey(file));
+  const replace = (index: number, file: File) => onChange(files.map((current, position) => (position === index ? file : current)));
 
   const add = (picked: File[]) => {
     const known = new Set(files.map(mediaFileKey));
@@ -108,15 +117,50 @@ export default function ComposerMediaPicker({ files, previews, onChange, instagr
                       </button>
                     )}
                   </span>
-                  <button type="button" onClick={() => remove(index)} className="grid h-6 w-6 place-items-center rounded-md bg-white/90 text-red-600 shadow" aria-label={`Remove ${file.name}`}>
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                  <span className="flex gap-1">
+                    {preview?.kind === "video" && (
+                      <button type="button" onClick={() => setMusicFor(index)} className="grid h-6 w-6 place-items-center rounded-md bg-white/90 text-foreground shadow" aria-label={`Add music to ${file.name}`} title="Add music">
+                        <Music className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button type="button" onClick={() => remove(index)} className="grid h-6 w-6 place-items-center rounded-md bg-white/90 text-red-600 shadow" aria-label={`Remove ${file.name}`}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
                 </div>
+                {originalOf(file) && (
+                  <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-primary text-primary-foreground" title="Music added">
+                    <Music className="h-3 w-3" aria-label="Music added" />
+                  </span>
+                )}
               </li>
             );
           })}
         </ul>
       )}
+
+      {files.map((file, index) => {
+        const original = originalOf(file);
+        return original ? (
+          <p key={`music-${mediaFileKey(file)}`} className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <Music className="h-3.5 w-3.5 text-primary" aria-hidden />Music added to video {index + 1}.
+            <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => replace(index, original)}>Remove the music</button>
+          </p>
+        ) : null;
+      })}
+
+      <AddMusicDialog
+        video={musicFor === null ? null : originalOf(files[musicFor]) ?? files[musicFor] ?? null}
+        onClose={() => setMusicFor(null)}
+        onDone={(mixed) => {
+          if (musicFor === null) return;
+          // Music is always mixed into the video as it was first chosen, never on top of earlier music.
+          const original = originalOf(files[musicFor]) ?? files[musicFor];
+          setOriginals((current) => new Map(current).set(mediaFileKey(mixed), original));
+          replace(musicFor, mixed);
+          setMusicFor(null);
+        }}
+      />
 
       {converted && (
         <p className="text-xs text-muted-foreground">

@@ -13,6 +13,8 @@ export interface PreviewMedia {
   kind: "image" | "video";
   name: string;
   size?: MediaSize;
+  /** A video's chosen cover, shown before it plays. */
+  poster?: string;
 }
 
 interface SocialPostPreviewProps {
@@ -98,7 +100,7 @@ function MediaFrame({ item, ratio, cover = true }: { item: PreviewMedia; ratio: 
     <div className="relative w-full overflow-hidden bg-[#f0f2f5]" style={{ aspectRatio: String(ratio) }}>
       {item.kind === "video" ? (
         <>
-          <video src={item.url} className={cn("h-full w-full", cover ? "object-cover" : "object-contain")} muted playsInline preload="metadata" />
+          <video src={item.url} poster={item.poster} className={cn("h-full w-full", cover ? "object-cover" : "object-contain")} muted playsInline preload="metadata" />
           <span className="absolute inset-0 grid place-items-center" aria-hidden>
             <span className="grid h-12 w-12 place-items-center rounded-full bg-black/55 text-white">
               <Play className="ml-0.5 h-5 w-5 fill-current" />
