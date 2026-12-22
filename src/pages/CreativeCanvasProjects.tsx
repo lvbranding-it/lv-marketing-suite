@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Layers3, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, Layers3, Plus } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import Header from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
@@ -14,15 +14,8 @@ export default function CreativeCanvasProjects() {
   const canvasProjects = projects.filter((project: any) => project.creative_canvases?.length);
   return (
     <AppShell>
-      <Header title="LV Creative Canvas™" subtitle="From strategic direction to finished creative, in one intelligent workspace." actions={<Button size="sm" onClick={() => setOpen(true)}><Plus size={15} className="mr-1.5" />New project</Button>} />
+      <Header title="LV Creative Canvas™" subtitle={isLoading ? undefined : `${canvasProjects.length} project${canvasProjects.length === 1 ? "" : "s"}`} actions={<Button size="sm" onClick={() => setOpen(true)}><Plus size={15} className="mr-1.5" />New project</Button>} />
       <main className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
-        <section className="overflow-hidden rounded-2xl bg-[#231F20] text-white">
-          <div className="relative px-6 py-8 sm:px-10 sm:py-10">
-            <div className="absolute inset-0 creative-dot-grid opacity-40" />
-            <div className="relative max-w-2xl"><div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs uppercase tracking-[0.18em] text-white/70"><Sparkles size={13} className="text-[#CB2039]" />Strategy first. Always.</div><h2 className="text-2xl font-semibold sm:text-3xl">Build the thinking and the work together.</h2><p className="mt-3 max-w-xl text-sm leading-6 text-white/65">Briefs, brand context, references, creative directions, copy, generated imagery, decisions, and final assets stay connected to one project.</p></div>
-          </div>
-        </section>
-        <div className="flex items-center justify-between"><div><h2 className="font-semibold">Canvas projects</h2><p className="text-sm text-muted-foreground">{canvasProjects.length} active workspace{canvasProjects.length === 1 ? "" : "s"}</p></div></div>
         {isLoading ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[1,2,3].map((item) => <Skeleton key={item} className="h-48 rounded-xl" />)}</div>
           : isError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center"><p className="font-medium">Creative Canvas is not available yet.</p><p className="mt-1 text-sm text-muted-foreground">Apply the Canvas migration in this environment, then refresh.</p></div>
           : canvasProjects.length === 0 ? <div className="rounded-2xl border border-dashed p-12 text-center"><Layers3 className="mx-auto text-muted-foreground" /><h3 className="mt-4 font-semibold">Start with the strategic brief</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Create a project, define the brand context, add references, and develop your first creative direction.</p><Button className="mt-5" onClick={() => setOpen(true)}><Plus size={15} className="mr-2" />Create first project</Button></div>
