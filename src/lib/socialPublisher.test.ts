@@ -64,6 +64,30 @@ describe("media and format", () => {
   });
 });
 
+describe("how large the media can be", () => {
+  const sized = (name: string, type: string, megabytes: number) => {
+    const file = new File(["x"], name, { type });
+    Object.defineProperty(file, "size", { value: megabytes * 1_000_000 });
+    return file;
+  };
+  const problems = (files: File[], formats: { facebook?: string; instagram?: string }) => validateSocialDraft({
+    title: "Launch", accountIds: ["ig"], captions: { facebook: "Caption", instagram: "Caption" }, formats, files,
+  });
+
+  it("takes a video up to 300 MB, Instagram's own limit for a Reel", () => {
+    expect(problems([sized("brand.mp4", "video/mp4", 300)], { facebook: "video", instagram: "reel" })).toEqual([]);
+    expect(problems([sized("brand.mp4", "video/mp4", 301)], { facebook: "video", instagram: "reel" }))
+      .toEqual(["brand.mp4 is 301 MB. Videos can be up to 300 MB."]);
+  });
+
+  it("keeps carousel videos and images at 100 MB", () => {
+    expect(problems([sized("a.mp4", "video/mp4", 150), sized("b.jpg", "image/jpeg", 3)], { instagram: "carousel" }))
+      .toEqual(["a.mp4 is 150 MB. Videos in a carousel can be up to 100 MB."]);
+    expect(problems([sized("huge.png", "image/png", 150)], { facebook: "image" }))
+      .toEqual(["huge.png is 150 MB. Images can be up to 100 MB."]);
+  });
+});
+
 describe("schedule lead time", () => {
   it("counts minutes in the workspace time zone", () => {
     const now = Date.parse("2026-10-02T12:39:30Z"); // 7:39:30 AM in Chicago

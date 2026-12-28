@@ -1,7 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, Music, Play, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { instagramRatioProblem, needsInstagramCopy } from "@/lib/socialMedia";
+import { instagramRatioProblem, MEDIA_LIMITS, needsInstagramCopy } from "@/lib/socialMedia";
 import { mediaFileKey } from "@/hooks/useMediaPreviews";
 import type { PreviewMedia } from "./SocialPostPreview";
 import AddMusicDialog from "./AddMusicDialog";
@@ -67,7 +67,7 @@ export default function ComposerMediaPicker({ files, previews, onChange, instagr
         )}
       >
         <span className="flex items-center gap-2 font-medium"><Upload className="h-4 w-4" />Drop images or video, or choose files</span>
-        <span className="text-xs">JPEG, PNG, WebP, MP4 or MOV, up to 100 MB each</span>
+        <span className="text-xs">JPEG, PNG or WebP. MP4 or MOV up to {MEDIA_LIMITS.video.label}, or {MEDIA_LIMITS.carouselVideo.label} each in a carousel.</span>
         <input
           type="file"
           multiple

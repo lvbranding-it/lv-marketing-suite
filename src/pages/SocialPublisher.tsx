@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   AlertCircle, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -138,6 +139,18 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
   const [schedule, setSchedule] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
+  // The share of the media uploaded while saving; null when nothing is uploading.
+  const [uploadShare, setUploadShare] = useState<number | null>(null);
+  const uploadStop = useRef<AbortController | null>(null);
+  const uploading = createPost.isPending && uploadShare !== null && uploadShare < 1;
+
+  // A large video takes minutes; closing the tab would lose it without a word.
+  useEffect(() => {
+    if (!createPost.isPending) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [createPost.isPending]);
 
   // Editing fills the composer from the post, its media loaded as files.
   useEffect(() => {
@@ -205,15 +218,21 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
       scheduledLocal: schedule ? draft.scheduledLocal : undefined, timezone: draft.timezone,
     });
     if (validation.length) return setErrors(validation);
+    const stop = new AbortController();
+    uploadStop.current = stop;
     try {
-      await createPost.mutateAsync({ draft, schedule, postId: editing?.id });
+      const saved = await createPost.mutateAsync({ draft, schedule, postId: editing?.id, signal: stop.signal, onUpload: setUploadShare });
       if (!editing) localStorage.removeItem(storageKey);
       setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone });
       setErrors([]);
       onOpenChange(false);
-      toast({ description: editing ? (schedule ? "Changes saved and scheduled." : "Changes saved as a draft.") : schedule ? "Post scheduled for both channels." : "Draft saved." });
+      if (saved.notScheduled) toast({ variant: "destructive", title: "Saved as a draft, not scheduled", description: saved.notScheduled });
+      else toast({ description: editing ? (schedule ? "Changes saved and scheduled." : "Changes saved as a draft.") : schedule ? "Post scheduled for both channels." : "Draft saved." });
     } catch (error) {
-      toast({ variant: "destructive", description: error instanceof Error ? error.message : "Unable to save this post." });
+      toast({ variant: stop.signal.aborted ? "default" : "destructive", description: error instanceof Error ? error.message : "Unable to save this post." });
+    } finally {
+      uploadStop.current = null;
+      setUploadShare(null);
     }
   };
   const toggleAccount = (id: string) => setDraft((current) => ({
@@ -221,7 +240,7 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
   }));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !createPost.isPending) onOpenChange(next); }}>
       <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto p-0">
         <DialogHeader className="border-b px-6 py-5">
           <DialogTitle className="flex items-center gap-2">{editing ? <Pencil className="h-5 w-5 text-primary" /> : <Sparkles className="h-5 w-5 text-primary" />}{editing ? "Edit social post" : "Create social post"}</DialogTitle>
@@ -330,7 +349,7 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
             {errors.length > 0 && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errors.map((error) => <p key={error} className="flex gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</p>)}</div>}
           </div>
         </div>
-        <DialogFooter className="border-t px-6 py-4"><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button onClick={submit} disabled={createPost.isPending || loadingMedia || !accounts.length}>{(createPost.isPending || loadingMedia) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{loadingMedia ? "Loading media…" : editing ? (schedule ? "Save and schedule" : "Save changes") : schedule ? "Schedule post" : "Save draft"}</Button></DialogFooter>
+        <DialogFooter className="border-t px-6 py-4 sm:items-center">{uploading && <div role="status" className="mb-3 min-w-0 flex-1 space-y-1 sm:mb-0 sm:mr-4"><p className="text-xs tabular-nums text-muted-foreground">Uploading media, {Math.floor(uploadShare * 100)}%. Keep this tab open.</p><Progress value={uploadShare * 100} className="h-1.5" /></div>}{uploading ? <Button variant="outline" onClick={() => uploadStop.current?.abort()}>Stop upload</Button> : <Button variant="outline" disabled={createPost.isPending} onClick={() => onOpenChange(false)}>Cancel</Button>}<Button onClick={submit} disabled={createPost.isPending || loadingMedia || !accounts.length}>{(createPost.isPending || loadingMedia) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{loadingMedia ? "Loading media…" : editing ? (schedule ? "Save and schedule" : "Save changes") : schedule ? "Schedule post" : "Save draft"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

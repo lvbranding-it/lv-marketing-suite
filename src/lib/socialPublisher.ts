@@ -1,4 +1,4 @@
-import { instagramRatioProblem, type MediaSize } from "./socialMedia";
+import { instagramRatioProblem, mediaSizeProblem, type MediaSize } from "./socialMedia";
 
 export type SocialPlatform = "facebook" | "instagram";
 export type SocialWorkflowStatus =
@@ -122,7 +122,8 @@ export function validateSocialDraft(input: {
     if (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"].includes(file.type)) {
       errors.push(`${file.name} is not a supported image or video.`);
     }
-    if (file.size > 100 * 1024 * 1024) errors.push(`${file.name} exceeds the 100 MB upload limit.`);
+    const tooLarge = mediaSizeProblem(file, input.formats.instagram === "carousel");
+    if (tooLarge) errors.push(tooLarge);
   }
   return [...new Set(errors)];
 }

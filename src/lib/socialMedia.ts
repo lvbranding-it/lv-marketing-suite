@@ -13,6 +13,27 @@ export const INSTAGRAM_IMAGE = {
   maxBytes: 8 * 1024 * 1024,
 } as const;
 
+/**
+ * The largest files a post takes. 300 MB is Instagram's own limit for a Reel,
+ * counted in millions of bytes so Meta accepts it however it counts. A video
+ * in a carousel stays at 100 MB: Instagram processes each one again on every
+ * attempt, and a larger one may not be ready in time.
+ */
+export const MEDIA_LIMITS = {
+  video: { bytes: 300_000_000, label: "300 MB" },
+  carouselVideo: { bytes: 100 * 1024 * 1024, label: "100 MB" },
+  image: { bytes: 100 * 1024 * 1024, label: "100 MB" },
+} as const;
+
+/** Why a file is too large for the post, or null. */
+export function mediaSizeProblem(file: Pick<File, "name" | "size" | "type">, inCarousel: boolean): string | null {
+  const video = file.type.startsWith("video/");
+  const limit = !video ? MEDIA_LIMITS.image : inCarousel ? MEDIA_LIMITS.carouselVideo : MEDIA_LIMITS.video;
+  if (file.size <= limit.bytes) return null;
+  const what = !video ? "Images" : inCarousel ? "Videos in a carousel" : "Videos";
+  return `${file.name} is ${Math.ceil(file.size / 1_000_000)} MB. ${what} can be up to ${limit.label}.`;
+}
+
 export interface MediaSize {
   width: number;
   height: number;

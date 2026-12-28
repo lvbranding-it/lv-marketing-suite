@@ -10,6 +10,8 @@ import * as tus from "tus-js-client";
  */
 export const RESUMABLE_CHUNK = 6 * 1024 * 1024;
 
+export const UPLOAD_STOPPED = "The upload was stopped.";
+
 /**
  * Who is allowed to write the file: a signed-in person's session, or — for
  * someone who is not signed in, like a client on an upload link — the one-time
@@ -24,6 +26,7 @@ export function uploadResumable({
   contentType,
   auth,
   onProgress,
+  signal,
 }: {
   bucket: string;
   objectName: string;
@@ -31,10 +34,13 @@ export function uploadResumable({
   contentType: string;
   auth: ResumableUploadAuth;
   onProgress?: (sent: number) => void;
+  /** Stops the upload and discards what was sent. */
+  signal?: AbortSignal;
 }) {
   const signed = "signature" in auth;
 
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error(UPLOAD_STOPPED));
     const upload = new tus.Upload(file, {
       endpoint: `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/upload/resumable${signed ? "/sign" : ""}`,
       retryDelays: [0, 2000, 5000, 10000, 20000],
@@ -66,6 +72,11 @@ export function uploadResumable({
         }
       },
     });
+    signal?.addEventListener("abort", () => {
+      // An upload that cannot be deleted now expires at Supabase within a day.
+      upload.abort(true).catch(() => undefined);
+      reject(new Error(UPLOAD_STOPPED));
+    }, { once: true });
     upload.start();
   });
 }

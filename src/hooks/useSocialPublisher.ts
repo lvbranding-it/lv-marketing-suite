@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "@/hooks/useOrg";
 import { defaultScheduleValue, utcToZonedLocal, zonedDateTimeToUtc, type SocialPlatform } from "@/lib/socialPublisher";
 import { instagramImage, socialStoragePath } from "@/lib/socialMedia";
+import { RESUMABLE_CHUNK, UPLOAD_STOPPED, uploadResumable } from "@/lib/storage/resumableUpload";
 
 import type { SocialCategory } from "@/lib/socialCategories";
 
@@ -125,6 +126,19 @@ export function useSocialPublisherData() {
 
 type UploadedAsset = { path: string; url: string; file: File; position: number };
 
+/** One save's uploads: what it has stored, how it is told to stop, and who hears how far it is. */
+interface SaveUploads {
+  stored: string[];
+  signal?: AbortSignal;
+  onBytes: (file: File, sent: number) => void;
+}
+
+/**
+ * Where a file the composer loaded from a post is already stored. An edit that
+ * keeps it points at it again; it used to upload every file a second time.
+ */
+const storedAlready = new WeakMap<File, { path: string; url: string }>();
+
 // The database's reasons for refusing to schedule, in words. A refusal used to
 // reach the screen as "Unable to save this post.", which said nothing.
 const SCHEDULE_REFUSALS: Record<string, string> = {
@@ -145,19 +159,33 @@ function saveError(error: unknown): Error {
   return new Error(SCHEDULE_REFUSALS[message] || message || "Unable to save this post.");
 }
 
-async function uploadAsset(orgId: string, postId: string, file: File, position: number, stored: string[]): Promise<UploadedAsset> {
+async function uploadAsset(orgId: string, postId: string, file: File, position: number, uploads: SaveUploads): Promise<UploadedAsset> {
+  const existing = storedAlready.get(file);
+  if (existing) return { ...existing, file, position };
   const safeName = file.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").slice(-100);
   const path = `${orgId}/${postId}/${crypto.randomUUID()}-${safeName}`;
-  const { error } = await supabase.storage.from("social-media").upload(path, file, { contentType: file.type, upsert: false });
-  if (error) throw error;
-  stored.push(path);
+  if (uploads.signal?.aborted) throw new Error(UPLOAD_STOPPED);
+  if (file.size > RESUMABLE_CHUNK) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error("Your session has ended. Sign in again and retry.");
+    await uploadResumable({
+      bucket: "social-media", objectName: path, file, contentType: file.type,
+      auth: { accessToken: session.access_token }, signal: uploads.signal,
+      onProgress: (sent) => uploads.onBytes(file, sent),
+    });
+  } else {
+    const { error } = await supabase.storage.from("social-media").upload(path, file, { contentType: file.type, upsert: false });
+    if (error) throw error;
+    uploads.onBytes(file, file.size);
+  }
+  uploads.stored.push(path);
   const { data } = supabase.storage.from("social-media").getPublicUrl(path);
   return { path, url: data.publicUrl, file, position };
 }
 
-async function uploadAssets(orgId: string, postId: string, files: File[], stored: string[]) {
+async function uploadAssets(orgId: string, postId: string, files: File[], uploads: SaveUploads) {
   const uploaded: UploadedAsset[] = [];
-  for (let index = 0; index < files.length; index++) uploaded.push(await uploadAsset(orgId, postId, files[index], index, stored));
+  for (let index = 0; index < files.length; index++) uploaded.push(await uploadAsset(orgId, postId, files[index], index, uploads));
   return uploaded;
 }
 
@@ -166,11 +194,11 @@ async function uploadAssets(orgId: string, postId: string, files: File[], stored
  * (PNG, WebP, wider than 1440 pixels or over 8 MB), uploaded alongside the
  * original, which Facebook keeps. Files that already fit are not uploaded twice.
  */
-async function instagramAssets(orgId: string, postId: string, uploaded: UploadedAsset[], stored: string[]) {
+async function instagramAssets(orgId: string, postId: string, uploaded: UploadedAsset[], uploads: SaveUploads) {
   const result: UploadedAsset[] = [];
   for (const asset of uploaded) {
     const copy = await instagramImage(asset.file);
-    result.push(copy === asset.file ? asset : await uploadAsset(orgId, postId, copy, asset.position, stored));
+    result.push(copy === asset.file ? asset : await uploadAsset(orgId, postId, copy, asset.position, uploads));
   }
   return result;
 }
@@ -206,7 +234,10 @@ export async function loadPostCover(post: SocialPost): Promise<File | null> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("The video's cover could not be loaded.");
   const blob = await response.blob();
-  return new File([blob], "cover.jpg", { type: blob.type || "image/jpeg" });
+  const file = new File([blob], "cover.jpg", { type: blob.type || "image/jpeg" });
+  const path = socialStoragePath(url);
+  if (path) storedAlready.set(file, { path, url });
+  return file;
 }
 
 /**
@@ -224,7 +255,9 @@ export async function loadPostMedia(post: SocialPost): Promise<File[]> {
     const blob = await response.blob();
     const stored = asset.storage_path || decodeURIComponent(new URL(asset.public_url).pathname);
     const name = (stored.split("/").pop() || `media-${index + 1}`).replace(/^[0-9a-f-]{36}-/, "");
-    return new File([blob], name, { type: asset.mime_type || blob.type, lastModified: index });
+    const file = new File([blob], name, { type: asset.mime_type || blob.type, lastModified: index });
+    if (asset.storage_path) storedAlready.set(file, { path: asset.storage_path, url: asset.public_url });
+    return file;
   }));
 }
 
@@ -232,13 +265,21 @@ export async function loadPostMedia(post: SocialPost): Promise<File[]> {
  * Saves the composer: a new post, or new content for an existing one.
  *
  * Edits replace content and optionally schedule in one transaction. Failed
- * edits preserve the previous content and publishing jobs.
+ * edits preserve the previous content and publishing jobs. A new post that is
+ * saved but cannot be scheduled stays as a draft, with the reason in
+ * `notScheduled`: its media may have taken minutes to upload.
  */
 export function useCreateSocialPost() {
   const { org } = useOrg();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ draft, schedule, postId }: { draft: ComposerDraft; schedule: boolean; postId?: string }) => {
+    mutationFn: async ({ draft, schedule, postId, signal, onUpload }: {
+      draft: ComposerDraft; schedule: boolean; postId?: string;
+      /** Stops the uploads and saves nothing. Has no effect once they are done. */
+      signal?: AbortSignal;
+      /** The share of the media uploaded, from 0 to 1. */
+      onUpload?: (share: number) => void;
+    }) => {
       if (!org) throw new Error("Workspace unavailable");
       const fields = { category: draft.category ?? null, title: draft.title.trim(), internal_notes: draft.notes.trim() || null, scheduled_timezone: draft.timezone };
 
@@ -260,13 +301,23 @@ export function useCreateSocialPost() {
       // Every file stored for this save, removed again if it fails: the post
       // used to be deleted on failure while its media stayed in storage.
       const stored: string[] = [];
+      const sentBytes = new Map(draft.files.filter((file) => !storedAlready.has(file)).map((file) => [file, 0]));
+      const totalBytes = [...sentBytes.keys()].reduce((total, file) => total + file.size, 0);
+      const uploads: SaveUploads = {
+        stored, signal,
+        onBytes: (file, sent) => {
+          if (!sentBytes.has(file)) return;
+          sentBytes.set(file, sent);
+          onUpload?.(Math.min(1, [...sentBytes.values()].reduce((total, bytes) => total + bytes, 0) / totalBytes));
+        },
+      };
       try {
-        const uploaded = await uploadAssets(org.id, post.id, draft.files, stored);
+        const uploaded = await uploadAssets(org.id, post.id, draft.files, uploads);
         // The cover belongs to the post's first video, as a JPEG: Instagram takes
         // no other format for a Reel cover. Both platforms get the same file.
         const firstVideo = uploaded.find((asset) => asset.file.type.startsWith("video/"));
         const cover = firstVideo && draft.cover
-          ? await uploadAsset(org.id, post.id, await instagramImage(draft.cover), firstVideo.position, stored)
+          ? await uploadAsset(org.id, post.id, await instagramImage(draft.cover), firstVideo.position, uploads)
           : null;
         const { data: accounts, error: accountError } = await db.from("social_accounts").select("id,platform").in("id", draft.accountIds).eq("org_id", org.id);
         if (accountError) throw accountError;
@@ -288,7 +339,7 @@ export function useCreateSocialPost() {
           savedVariants = data;
         }
         const forInstagram = savedVariants.some((variant: { platform: SocialPlatform }) => variant.platform === "instagram")
-          ? await instagramAssets(org.id, post.id, uploaded, stored)
+          ? await instagramAssets(org.id, post.id, uploaded, uploads)
           : uploaded;
         const assets = (savedVariants || []).flatMap((variant: { id: string; platform: SocialPlatform }) => (variant.platform === "instagram" ? forInstagram : uploaded).map((asset) => ({
           org_id: org.id, post_variant_id: variant.id, storage_path: asset.path, public_url: asset.url,
@@ -332,13 +383,9 @@ export function useCreateSocialPost() {
 
       if (schedule && !postId) {
         const { error: scheduleError } = await db.rpc("social_schedule_post", { p_post_id: post.id });
-        if (scheduleError) {
-          await db.from("social_posts").delete().eq("id", post.id);
-          if (stored.length) await supabase.storage.from("social-media").remove(stored).catch(() => undefined);
-          throw saveError(scheduleError);
-        }
+        if (scheduleError) return { ...post, notScheduled: saveError(scheduleError).message };
       }
-      return post;
+      return { ...post, notScheduled: null };
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["social-publisher", org?.id] }),
   });
