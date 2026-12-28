@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "@/hooks/useOrg";
 import { defaultScheduleValue, utcToZonedLocal, zonedDateTimeToUtc, type SocialPlatform } from "@/lib/socialPublisher";
@@ -6,6 +6,8 @@ import { instagramImage, socialStoragePath } from "@/lib/socialMedia";
 import { RESUMABLE_CHUNK, UPLOAD_STOPPED, uploadResumable } from "@/lib/storage/resumableUpload";
 
 import type { SocialCategory } from "@/lib/socialCategories";
+import { creativeFunctionError } from "@/lib/creative-canvas/function-error";
+import type { InstagramFeed } from "../../supabase/functions/_shared/instagram-feed.ts";
 
 const db = supabase as any;
 
@@ -56,6 +58,7 @@ export interface SocialVariant {
   publication_status: string;
   provider_post_id: string | null;
   provider_permalink: string | null;
+  published_at?: string | null;
   social_account_id: string;
   social_accounts: SocialAccount;
   social_post_assets: SocialAsset[];
@@ -121,6 +124,30 @@ export function useSocialPublisherData() {
       const posts = (query.state.data as any)?.posts || [];
       return posts.some((post: SocialPost) => ["publishing", "scheduled"].includes(post.workflow_status)) ? 30_000 : false;
     },
+  });
+}
+
+/**
+ * An Instagram account's profile and posts, newest first, a page at a time.
+ * `fetchedAt` is when a page was asked for, so a post published since can be
+ * told from one Instagram no longer has.
+ */
+export function useInstagramFeed(accountId: string | undefined) {
+  return useInfiniteQuery({
+    queryKey: ["instagram-feed", accountId],
+    enabled: Boolean(accountId),
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const fetchedAt = Date.now();
+      const { data, error } = await supabase.functions.invoke("social-instagram-feed", { body: { account_id: accountId, cursor: pageParam } });
+      if (error) throw await creativeFunctionError(error);
+      return { ...(data as InstagramFeed), fetchedAt };
+    },
+    getNextPageParam: (page) => page.cursor,
+    // Meta counts requests, and a profile changes a few times a day.
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
 }
 

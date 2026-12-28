@@ -9,7 +9,7 @@ scheduling, independent channel jobs, controlled retries, and audit history.
 Apply `supabase/migrations/20260922120000_social_publisher.sql`, then deploy:
 
 ```sh
-npx supabase functions deploy social-meta-oauth social-publish --project-ref kgdeqwjuspiqraxrlcew
+npx supabase functions deploy social-meta-oauth social-publish social-instagram-feed --project-ref kgdeqwjuspiqraxrlcew
 ```
 
 Configure server-only Edge Function secrets:
@@ -75,6 +75,18 @@ verification.
 App mode: while the app is unpublished, anything it posts is visible only to
 people with a role on the app. Publish the app before posting for real; test
 posts made before then become public when it is published, so delete them.
+
+## Creative Board
+
+The Creative Board tab shows one Instagram account's profile grid: the posts
+already online with the planned ones on top, where they will land. The online
+posts come from `social-instagram-feed`, which reads the profile and its media
+with `instagram_basic` for members of the workspace. It is read-only, and it
+rebuilds Meta's answer field by field because the original carries the access
+token in its next-page link (`_shared/instagram-feed.ts`). The order, and how a
+post published here is matched to the one on Instagram, are in
+`src/lib/instagramGrid.ts`. When Instagram cannot be read, the board shows the
+posts made here and says why. Instagram does not report pinned posts.
 
 ## Recurring worker
 

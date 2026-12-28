@@ -418,6 +418,9 @@ verify_jwt = false
 [functions.appointment-management]
 verify_jwt = true
 
+[functions.social-instagram-feed]
+verify_jwt = true
+
 [functions.social-meta-oauth]
 # Meta redirects do not include the user's Supabase JWT. Start/sync/disconnect
 # authenticate manually; callbacks consume a hashed one-time state value.
