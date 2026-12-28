@@ -508,7 +508,7 @@ export default function ClientPhotoSelection() {
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
               <RotateCcw size={20} className="text-blue-600 shrink-0 mt-0.5" />
               <div className="space-y-1 flex-1">
-                <p className="font-semibold text-blue-800 text-sm">Round {currentRound} of {maxRounds} — review your selection</p>
+                <p className="font-semibold text-blue-800 text-sm">Round {currentRound} of {maxRounds}: review your selection</p>
                 <p className="text-blue-700 text-xs">
                   All photos are available below. Keep your previous picks, remove any you no longer want, or add more, then confirm
                   {isFinalRound ? " your final selection" : " this round"} when you're ready.
@@ -554,7 +554,7 @@ export default function ClientPhotoSelection() {
             <div className="bg-green-50 border border-green-200 rounded-xl p-4 flex items-start gap-3">
               <CheckCircle2 size={20} className="text-green-600 shrink-0 mt-0.5" />
               <div className="space-y-1 flex-1">
-                <p className="font-semibold text-green-800 text-sm">Selection received — thank you!</p>
+                <p className="font-semibold text-green-800 text-sm">Selection received. Thank you!</p>
                 <p className="text-green-700 text-xs">
                   Your confirmed photos are saved. You can still browse the full gallery and add more photos below. Confirmed photos cannot be removed.
                 </p>
@@ -697,7 +697,7 @@ export default function ClientPhotoSelection() {
                   <span>
                   Your package includes{" "}
                   <strong className="text-foreground">{photoLimit} photos</strong>
-                  {extraPrice > 0 && `. You can select more — extra photos are $${extraPrice.toFixed(2)} each and will be invoiced.`}
+                  {extraPrice > 0 && `. You can select more. Extra photos are $${extraPrice.toFixed(2)} each and will be invoiced.`}
                   </span>
                 </li>
               )}

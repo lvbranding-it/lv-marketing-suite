@@ -98,7 +98,7 @@ describe("the safeguards", () => {
   it("keeps the compliance review honest about what it is not", () => {
     const request = buildCommandRequest(findCommand("ugccompliance")!, defaultValues(findCommand("ugccompliance")!), [card("script", "Lose 10lb in a week")], context);
     expect(request.instruction).toContain("You are not a lawyer");
-    expect(request.instruction).toContain("treat every factual claim as unsubstantiated");
+    expect(request.instruction).toContain("Treat every factual claim as unsubstantiated");
   });
 
   it("tells a sponsored caption to say so plainly", () => {
@@ -110,7 +110,7 @@ describe("the safeguards", () => {
   it("keeps creator commands from writing in an agency voice", () => {
     const command = findCommand("ugctalkingpoints")!;
     const request = buildCommandRequest(command, { subject: "The new lunch menu" }, [], context);
-    expect(request.instruction).toContain("this should read as them, not as an agency");
+    expect(request.instruction).toContain("This should read as them, not as an agency");
   });
 });
 

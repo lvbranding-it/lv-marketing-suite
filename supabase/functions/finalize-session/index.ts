@@ -258,7 +258,7 @@ Deno.serve(async (req) => {
             body: JSON.stringify({
               personalizations: [{ to: [{ email: photographerEmail }] }],
               from: { email: fromEmail },
-              subject: `📸 ${session.client_name} confirmed their photo selection — ${session.name}`,
+              subject: `📸 ${session.client_name} confirmed their photo selection: ${session.name}`,
               content: [{
                 type: "text/html",
                 value: `

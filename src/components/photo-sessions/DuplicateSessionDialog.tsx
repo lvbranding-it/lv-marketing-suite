@@ -172,7 +172,7 @@ export default function DuplicateSessionDialog({ session, photos, open, onClose 
             >
               <option value="none">No invoice</option>
               <option value="session">Session fee (auto-created via Wave)</option>
-              <option value="manual">Manual — I'll handle it in Wave</option>
+              <option value="manual">Manual (I'll handle it in Wave)</option>
             </select>
           </div>
           {invoiceType === "session" && (

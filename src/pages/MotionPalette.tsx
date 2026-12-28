@@ -95,7 +95,7 @@ function formatBytes(bytes: number): string {
 }
 
 function formatDuration(seconds: number | null): string {
-  if (seconds === null) return "—";
+  if (seconds === null) return "-";
   return `${seconds.toFixed(seconds % 1 === 0 ? 0 : 1)} sec`;
 }
 

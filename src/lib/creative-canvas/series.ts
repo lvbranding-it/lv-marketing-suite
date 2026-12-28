@@ -67,8 +67,8 @@ export function planSeries(
 
   const compose = (a: SeriesAxis, b?: SeriesAxis) => {
     const parts = [brief.trim()];
-    parts.push(`Creative direction — ${a.label}: ${a.text}`.trim());
-    if (b) parts.push(`Subject — ${b.label}: ${b.text}`.trim());
+    parts.push(`Creative direction (${a.label}): ${a.text}`.trim());
+    if (b) parts.push(`Subject (${b.label}): ${b.text}`.trim());
     parts.push("Produce one finished, on-brand social image. No watermarks, no placeholder text.");
     return parts.filter(Boolean).join("\n\n");
   };

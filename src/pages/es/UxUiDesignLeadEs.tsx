@@ -24,7 +24,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Prototipado y pruebas con usuarios", desc: "Prototipos validados con usuarios reales",        icon: MousePointerClick },
     { title: "Sistema de diseño",                  desc: "Componentes reutilizables para consistencia",     icon: Layers },
     { title: "Diseño + desarrollo",                desc: "Lo diseñamos y lo construimos",                   icon: Code2 },
-    { title: "Aún no estoy seguro — ayúdame a definirlo", desc: "Te recomendamos el enfoque adecuado",       icon: PartyPopper },
+    { title: "Aún no estoy seguro. Ayúdame a definirlo", desc: "Te recomendamos el enfoque adecuado",       icon: PartyPopper },
   ],
 
   timeframeLabel: "¿Cuándo quieres lanzar?",
@@ -32,7 +32,7 @@ const config: ServiceLeadWizardConfig = {
   dateHint: "Fecha de lanzamiento, si la tienes",
 
   venueLabel: "¿Tienes un sitio o app actual?",
-  venuePlaceholder: "tuempresa.com o enlace de la app — o déjalo en blanco",
+  venuePlaceholder: "tuempresa.com o enlace de la app, o déjalo en blanco",
 
   sizeLabel: "Tamaño de la empresa",
   sizeOptions: ["Solo yo", "2–10", "11–50", "51–200", "200+"],

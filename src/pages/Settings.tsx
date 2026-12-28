@@ -1072,7 +1072,7 @@ export default function Settings() {
               </Avatar>
               <div className="space-y-1">
                 <p className="text-sm font-medium">
-                  {(user?.user_metadata?.full_name as string | undefined) ?? "—"}
+                  {(user?.user_metadata?.full_name as string | undefined) ?? "-"}
                 </p>
                 <p className="text-xs text-muted-foreground">{user?.email}</p>
                 {displayRole && (
@@ -1124,13 +1124,13 @@ export default function Settings() {
               </div>
               <div>
                 <Label className="text-xs text-muted-foreground">{t("settings.name")}</Label>
-                <p className="text-sm font-medium mt-0.5">{org?.name ?? "—"}</p>
+                <p className="text-sm font-medium mt-0.5">{org?.name ?? "-"}</p>
               </div>
               <Separator />
               <div>
                 <Label className="text-xs text-muted-foreground">{t("settings.organizationId")}</Label>
                 <p className="text-xs text-muted-foreground font-mono mt-0.5 break-all">
-                  {org?.id ?? "—"}
+                  {org?.id ?? "-"}
                 </p>
               </div>
             </div>
@@ -1374,7 +1374,7 @@ export default function Settings() {
                                         <Input
                                           defaultValue={branch.country_flag ?? ""}
                                           maxLength={8}
-                                          placeholder={branchFlag || "—"}
+                                          placeholder={branchFlag || "-"}
                                           className="mt-1 h-7 px-2 text-xs"
                                           onBlur={(event) => {
                                             const nextFlag = event.target.value.trim() || null;
@@ -1384,7 +1384,7 @@ export default function Settings() {
                                           }}
                                         />
                                       ) : (
-                                        <p className="mt-0.5 font-medium">{branchFlag || "—"}</p>
+                                        <p className="mt-0.5 font-medium">{branchFlag || "-"}</p>
                                       )}
                                     </div>
                                   </div>
@@ -1968,7 +1968,7 @@ export default function Settings() {
                     <h3 className="text-sm font-semibold">{t("settings.branchTeams")}</h3>
                     {branchTeamRows.length > 0 && (
                       <span className="text-xs text-muted-foreground">
-                        — {t("settings.branchTeamsMeta", {
+                        {t("settings.branchTeamsMeta", {
                           members: branchTeamRows.length,
                           branches: branches.filter((b) =>
                             branchTeamRows.some((r) => r.branch_id === b.id)
@@ -2157,11 +2157,11 @@ export default function Settings() {
                               {formatDistanceToNow(new Date(row.created_at), { addSuffix: true })}
                             </td>
                             <td className="px-3 py-2 truncate max-w-[120px]">
-                              {row.user_email ?? row.user_id?.slice(0, 8) ?? "—"}
+                              {row.user_email ?? row.user_id?.slice(0, 8) ?? "-"}
                             </td>
                             <td className="px-3 py-2">{actionLabel(row.action, t)}</td>
                             <td className="px-3 py-2 text-muted-foreground hidden sm:table-cell truncate max-w-[140px]">
-                              {row.entity_label ?? row.entity_type ?? "—"}
+                              {row.entity_label ?? row.entity_type ?? "-"}
                             </td>
                           </tr>
                         ))}

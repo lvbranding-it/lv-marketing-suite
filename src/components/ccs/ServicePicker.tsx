@@ -48,7 +48,7 @@ export default function ServicePicker({
           ))}
         </div>
       )}
-      {value.length > 1 && <p className="text-[11px] text-muted-foreground">Use the arrows to reorder — the sequence reflects the project phases.</p>}
+      {value.length > 1 && <p className="text-[11px] text-muted-foreground">Use the arrows to reorder. The sequence reflects the project phases.</p>}
     </div>
   );
 }

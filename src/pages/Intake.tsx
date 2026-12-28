@@ -181,9 +181,9 @@ export default function Intake() {
   const emailClient = () => {
     if (!pickedContact || !personalizedLink) return;
     const first = pickedContact.first_name ?? "there";
-    setEmailSubject("Your Client Brief — LV Branding");
+    setEmailSubject("Your Client Brief from LV Branding");
     setEmailMessage(
-      `Hi ${first},\n\nWe're thrilled to be working with you on this next chapter! To help us hit the ground running, we've put together a quick brief — it takes about 5 minutes, and we've already pre-filled what we know.\n\nLooking forward to bringing your vision to life!`
+      `Hi ${first},\n\nWe're thrilled to be working with you on this next chapter! To help us hit the ground running, we've put together a quick brief. It takes about 5 minutes, and we've already pre-filled what we know.\n\nLooking forward to bringing your vision to life!`
     );
     setEmailSenderName("");
     setEmailSentTo(null);
@@ -421,7 +421,7 @@ export default function Intake() {
             <div>
               <h2 className="text-base font-semibold text-gray-900 mb-1">Your Intake Link</h2>
               <p className="text-sm text-gray-500 mb-3">
-                Share this link with new prospects or clients. It opens a beautiful branded form — no login needed.
+                Share this link with new prospects or clients. It opens a beautiful branded form, no login needed.
               </p>
               <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-2 max-w-md">
                 <span className="text-xs text-gray-500 truncate flex-1 font-mono">{intakeUrl}</span>
@@ -453,7 +453,7 @@ export default function Intake() {
               Send to an Existing Client
             </h2>
             <p className="text-sm text-gray-500">
-              Pick a contact from your CRM to generate a personalized intake link — their info is pre-filled and they get a warm, client-specific welcome.
+              Pick a contact from your CRM to generate a personalized intake link. Their info is pre-filled and they get a warm, client-specific welcome.
             </p>
           </div>
 
@@ -483,7 +483,7 @@ export default function Intake() {
             {showDropdown && filteredContacts.length > 0 && (
               <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
                 {filteredContacts.map((c) => {
-                  const name = `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim() || c.company || "—";
+                  const name = `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim() || c.company || "-";
                   const initial = (c.first_name?.[0] ?? c.company?.[0] ?? "?").toUpperCase();
                   return (
                     <button
@@ -607,7 +607,7 @@ export default function Intake() {
                   >
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-1.5">
-                        <p className="font-medium text-foreground">{sub.contact_name ?? "—"}</p>
+                        <p className="font-medium text-foreground">{sub.contact_name ?? "-"}</p>
                         {sub.contact_id && (
                           <span title="Submitted via personalized CRM link" className="inline-flex items-center gap-0.5 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-medium">
                             <UserCheck size={9} /> CRM
@@ -615,11 +615,11 @@ export default function Intake() {
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Mail size={10} />{sub.contact_email ?? "—"}
+                        <Mail size={10} />{sub.contact_email ?? "-"}
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="text-foreground">{sub.company_name ?? "—"}</p>
+                      <p className="text-foreground">{sub.company_name ?? "-"}</p>
                       {sub.contact_role && <p className="text-xs text-muted-foreground">{sub.contact_role}</p>}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
@@ -889,7 +889,7 @@ export default function Intake() {
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 bg-violet-50 border border-violet-200 rounded-lg px-3 py-2 text-xs text-violet-700">
                     <Sparkles size={12} className="text-violet-500 shrink-0" />
-                    AI-generated marketing context — saved in project <strong>{linkedContext.name}</strong>
+                    AI-generated marketing context, saved in project <strong>{linkedContext.name}</strong>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -996,7 +996,7 @@ export default function Intake() {
                 <Input
                   value={emailSenderName}
                   onChange={(e) => setEmailSenderName(e.target.value)}
-                  placeholder="e.g. Luis — leave blank for 'The LV Branding Team'"
+                  placeholder="e.g. Luis. Leave blank for 'The LV Branding Team'"
                 />
               </div>
 

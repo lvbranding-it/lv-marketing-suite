@@ -61,7 +61,7 @@ const FORMS: FormMeta[] = [
     source: "photo-video",
     icon:   Camera,
     title:  "Photography & Video Production",
-    desc:   "Commercial photography and video rooted in brand strategy — products, events, corporate, sports.",
+    desc:   "Commercial photography and video rooted in brand strategy: products, events, corporate, sports.",
     path:   "/commercial-photography-video-production-houston",
   },
   {

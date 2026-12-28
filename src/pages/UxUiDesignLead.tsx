@@ -23,7 +23,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Prototyping & user testing",     desc: "Clickable prototypes validated with real users",         icon: MousePointerClick },
     { title: "Design system",                  desc: "Reusable components for a consistent product",           icon: Layers },
     { title: "Design + development",           desc: "We design it and build it",                              icon: Code2 },
-    { title: "Not sure yet — help me scope it", desc: "We'll recommend the right approach",                    icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it", desc: "We'll recommend the right approach",                    icon: PartyPopper },
   ],
 
   timeframeLabel: "When do you want to launch?",
@@ -31,7 +31,7 @@ const config: ServiceLeadWizardConfig = {
   dateHint: "Target launch date, if you have one",
 
   venueLabel: "Do you have a current website or app?",
-  venuePlaceholder: "yourcompany.com or app link — or leave blank",
+  venuePlaceholder: "yourcompany.com or app link, or leave blank",
 
   sizeLabel: "Company size",
   sizeOptions: ["Just me", "2–10", "11–50", "51–200", "200+"],

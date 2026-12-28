@@ -14,7 +14,7 @@ import type { CreativeOperation } from "../types";
 const CREATOR_TRUTH = [
   "Work only from the supplied material. Do not invent experiences, results, quotes or details the creator did not provide.",
   "Where something is missing, say what is missing rather than filling it in.",
-  "Keep the creator's own voice and vocabulary — this should read as them, not as an agency.",
+  "Keep the creator's own voice and vocabulary. This should read as them, not as an agency.",
 ].join(" ");
 
 const CLAIM_RULES = [
@@ -69,7 +69,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
       `Audience: ${text(values.audience)}.`,
       line("Platform", values.platform),
       "For each: the format · the hook · what the creator does and says · why this one earns attention · what it would take to shoot.",
-      "Vary the format genuinely — a demonstration, a story and a reaction are different things, not the same idea relabelled.",
+      "Vary the format genuinely: a demonstration, a story and a reaction are different things, not the same idea relabelled.",
     ),
   }),
 
@@ -80,7 +80,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
     extra: [{ key: "objection", label: "The objection", type: "text", required: true, placeholder: "Too expensive, won't work for me, tried it before…" }],
   }),
   concept("ugcfaq", "FAQ videos", "Customer questions turned into short videos.", ["faq", "questions"], "question-answering", {
-    extra: [{ key: "questions", label: "The questions", type: "textarea", required: true, placeholder: "One per line — real ones people ask" }],
+    extra: [{ key: "questions", label: "The questions", type: "textarea", required: true, placeholder: "One per line, real ones people ask" }],
   }),
   concept("ugcreaction", "Reaction", "A reaction-style concept.", ["reaction"], "reaction"),
   concept("ugcdayinthelife", "Day in the life", "The product inside a real routine.", ["dayinthelife", "routine"], "day-in-the-life", { mode: "creator" }),
@@ -157,7 +157,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
       `Build the shot list for: ${text(values.concept)}.`,
       line("Setting", values.setting),
       "One row per shot: what it shows · how to frame it vertically · roughly how long · must-have or nice-to-have.",
-      "Include the coverage that saves an edit — a clean product shot, a hands-only insert, a few seconds of silence at the top and tail.",
+      "Include the coverage that saves an edit: a clean product shot, a hands-only insert, a few seconds of silence at the top and tail.",
     ),
   }),
 
@@ -175,7 +175,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
       `Write voiceover copy to run over this footage: ${text(values.footage)}`,
       `It has to land: ${text(values.message)}.`,
       line("Total length", values.length),
-      "Lay it out against the footage — which line runs over which shot, with an approximate word count so it actually fits.",
+      "Lay it out against the footage: which line runs over which shot, with an approximate word count so it actually fits.",
       "Written to be spoken, not read. Leave room for the footage to carry a beat on its own.",
     ),
   }),
@@ -193,7 +193,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
     ],
     instruction: (values) => compose(
       `Produce ${countOf(values, 5)} variants of the selected piece, varying: ${text(values.vary)}.`,
-      "Everything else stays as approved — same claims, same product moment, same structure.",
+      "Everything else stays as approved: same claims, same product moment, same structure.",
       "Number them and say what each one tests, so results can be read afterwards.",
     ),
   }),
@@ -212,7 +212,7 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       "Adapt the selected UGC for the other market.",
       line("Market", values.market),
-      "Carry the intent, the register and the cultural fit — not the words. A hook that only works in one language should be replaced, not translated.",
+      "Carry the intent, the register and the cultural fit, not the words. A hook that only works in one language should be replaced, not translated.",
       "Say what you changed and why, and flag anything that would need a different creator or a different setting to be credible there.",
     ),
   }),
@@ -223,13 +223,13 @@ export const UGC_TEXT_COMMANDS: CommandDefinition[] = [
     operation: "visual_critique",
     selection: requiresSelection("The asset to score"),
     inputs: [
-      { key: "criteria", label: "Criteria", type: "textarea", required: true, placeholder: "One per line — hook strength, clarity, authenticity, product moment, CTA…" },
+      { key: "criteria", label: "Criteria", type: "textarea", required: true, placeholder: "One per line: hook strength, clarity, authenticity, product moment, CTA…" },
       { key: "weights", label: "What matters most", type: "text" },
     ],
     instruction: (values) => compose(
       `Score the selected asset against these criteria: ${text(values.criteria)}.`,
       line("What matters most", values.weights),
-      "Score each out of five with the evidence for the score — point at what is actually in the piece.",
+      "Score each out of five with the evidence for the score. Point at what is actually in the piece.",
       "Give the total, the weakest criterion, and the single change that would raise the score most.",
       "Do not round everything to the middle. A scorecard where nothing scores badly has measured nothing.",
     ),

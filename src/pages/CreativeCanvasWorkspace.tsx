@@ -60,7 +60,7 @@ const NODE_TOOLS: Array<{ type: CreativeNodeType; label: string; icon: typeof Ty
   { type: "hook_bank", group: "ugc", label: "Hooks", icon: Zap, title: "Hook bank", size: [380, 360], body: "One hook per line. Mark the ones that have been tested." },
   { type: "ugc_script", group: "ugc", label: "Script", icon: FileText, title: "Script", size: [420, 440], body: "HOOK (0–3s):\n\nBODY:\n\nPROOF:\n\nCTA:" },
   { type: "talking_points", group: "ugc", label: "Talking points", icon: MessageSquare, title: "Talking points", size: [380, 360], body: "Flexible points rather than a script. The creator says these in their own words." },
-  { type: "shot_list", group: "ugc", label: "Shots", icon: ListOrdered, title: "Shot list", size: [400, 400], body: "1. Shot — framing — action — duration\n2.\n3." },
+  { type: "shot_list", group: "ugc", label: "Shots", icon: ListOrdered, title: "Shot list", size: [400, 400], body: "1. Shot, framing, action, duration\n2.\n3." },
   { type: "storyboard", group: "ugc", label: "Storyboard", icon: LayoutGrid, title: "Storyboard", size: [420, 400], body: "Beat by beat: what is on screen, what is said, how long." },
   { type: "raw_footage", group: "ugc", label: "Footage", icon: Video, title: "Raw footage", size: [380, 300], body: "Where the footage lives, who shot it and when. Canvas stores the reference, not the video file." },
   { type: "transcript", group: "ugc", label: "Transcript", icon: Captions, title: "Transcript", size: [420, 420], body: "The creator's actual words, verbatim. Edits to this are cuts, never rewrites." },
@@ -540,7 +540,7 @@ export default function CreativeCanvasWorkspace() {
     };
     if (operation === "edit_image") return {
       title: "Nothing to edit",
-      description: "Select the picture you want to edit first. Edit image works on artwork already on the canvas — click the card, or ⌘-click to add a second picture to work from.",
+      description: "Select the picture you want to edit first. Edit image works on artwork already on the canvas. Click the card, or ⌘-click to add a second picture to work from.",
     };
     return null;
   }, [isImageOperation, mutedArtwork, operation, referenceAssetIds.length]);

@@ -42,9 +42,11 @@ describe("what a duplicate offers the client", () => {
 
 describe("the duplicate's name", () => {
   it("counts the selections", () => {
-    expect(nextSelectionName("Smith Wedding")).toBe("Smith Wedding — Selection 2");
-    expect(nextSelectionName("Smith Wedding — Selection 2")).toBe("Smith Wedding — Selection 3");
-    expect(nextSelectionName("  Brand shoot  ")).toBe("Brand shoot — Selection 2");
+    expect(nextSelectionName("Smith Wedding")).toBe("Smith Wedding, Selection 2");
+    expect(nextSelectionName("Smith Wedding, Selection 2")).toBe("Smith Wedding, Selection 3");
+    // A name saved before the dash was dropped still counts on.
+    expect(nextSelectionName("Smith Wedding — Selection 2")).toBe("Smith Wedding, Selection 3");
+    expect(nextSelectionName("  Brand shoot  ")).toBe("Brand shoot, Selection 2");
   });
 });
 

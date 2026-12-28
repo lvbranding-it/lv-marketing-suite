@@ -421,6 +421,9 @@ verify_jwt = true
 [functions.social-instagram-feed]
 verify_jwt = true
 
+[functions.social-writer]
+verify_jwt = true
+
 [functions.social-meta-oauth]
 # Meta redirects do not include the user's Supabase JWT. Start/sync/disconnect
 # authenticate manually; callbacks consume a hashed one-time state value.
@@ -439,6 +442,11 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.finalize-session]
+verify_jwt = false
+
+# Checks the signed-in user itself. Listed so a deploy keeps the setting it has
+# in production.
+[functions.send-session-invoice]
 verify_jwt = false
 
 [functions.advance-round]

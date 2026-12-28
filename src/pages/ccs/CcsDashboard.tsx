@@ -113,9 +113,9 @@ function ActivityRow({ r }: { r: CcsRequest }) {
       <td className="px-4 py-3">
         <Link to={`/ccs/requests/${r.id}`} className="group flex items-center gap-1">
           <div>
-            <p className="font-medium text-foreground">{r.client?.company_name ?? "—"}</p>
+            <p className="font-medium text-foreground">{r.client?.company_name ?? "-"}</p>
             <p className="text-xs text-muted-foreground">
-              {r.project?.project_name ?? "—"}{r.project?.project_number ? ` · ${r.project.project_number}` : ""}
+              {r.project?.project_name ?? "-"}{r.project?.project_number ? ` · ${r.project.project_number}` : ""}
             </p>
           </div>
           <ChevronRight size={14} className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />

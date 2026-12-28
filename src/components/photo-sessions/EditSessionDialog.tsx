@@ -292,7 +292,7 @@ export default function EditSessionDialog({ session, open, onClose }: EditSessio
             >
               <option value="none">No invoice</option>
               <option value="session">Session fee (auto-created via Wave)</option>
-              <option value="manual">Manual — I'll handle it in Wave</option>
+              <option value="manual">Manual (I'll handle it in Wave)</option>
             </select>
           </div>
 

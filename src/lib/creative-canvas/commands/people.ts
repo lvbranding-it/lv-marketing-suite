@@ -16,7 +16,7 @@ import { countInput, type CommandDefinition, type CommandInput } from "./types";
 
 /** Optional supporting pictures — the person, their clothes, or references. */
 const OPTIONAL_PHOTOS: CommandInput[] = [];
-const optionalPhotoSelection = { types: [], min: 0, label: "Optional photos — the person, their wardrobe or references" };
+const optionalPhotoSelection = { types: [], min: 0, label: "Optional photos: the person, their wardrobe or references" };
 
 const GOALS: CommandInput = {
   key: "goals", label: "What they want", type: "textarea", required: true,
@@ -50,7 +50,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
       "Recommend garment cuts and proportions for the person in the photograph.",
       `What they want: ${text(values.goals)}.`,
       line("Context", values.context),
-      "Work from how their current clothes actually fit — where they pull, gape, bunch or hang well — and from what they have said they want.",
+      "Work from how their current clothes actually fit (where they pull, gape, bunch or hang well) and from what they have said they want.",
       "Give the recommendation as: cuts that will work and why · proportions and lengths to aim for · what to have altered · what to try before buying.",
       "Frame everything as what flatters the clothes on them, never as a correction of their body.",
       PERSON_ADVICE_RULES,
@@ -64,7 +64,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       "Recommend eyewear, hair and grooming shapes for the person in the photograph.",
       `What they want: ${text(values.goals)}.`,
-      "Work from visible geometry — the proportions and lines that are actually there — and say which shapes sit well against them and why.",
+      "Work from visible geometry (the proportions and lines that are actually there) and say which shapes sit well against them and why.",
       "Cover frame shapes and widths, hair length and volume, and any facial-hair shape if relevant.",
       "Describe what harmonises. Never describe a feature as a flaw and never suggest anything is being disguised or corrected.",
       PERSON_ADVICE_RULES,
@@ -78,7 +78,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       "Build a wearable colour palette for the person in the photograph.",
       line("What they want", values.goals),
-      "Work from visible colouring in the image, noting that lighting and white balance affect what you can see — say where you are unsure rather than asserting.",
+      "Work from visible colouring in the image, noting that lighting and white balance affect what you can see. Say where you are unsure rather than asserting.",
       "Give: the core palette with names and approximate HEX values · which of those go near the face · accent colours · combinations to avoid and why · neutrals that work as a base.",
       "This is about which colours sit well beside their colouring. Do not describe skin, hair or eyes in terms that classify the person.",
       PERSON_ADVICE_RULES,
@@ -111,7 +111,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
       `What they want: ${text(values.goals)}.`,
       line("Context", values.context),
       "Set it out as short labelled fields: palette · silhouettes · formality range · fabrics and textures · things they will not wear · fit preferences · the impression they want to make.",
-      "Keep it factual and reusable. No prose, no flattery — this is a record, not a write-up.",
+      "Keep it factual and reusable. No prose, no flattery. This is a record, not a write-up.",
       PERSON_ADVICE_RULES,
     ),
   }),
@@ -203,7 +203,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
       `Develop professional wardrobe options for a ${text(values.role)}.`,
       `How they want to be read: ${text(values.impression)}.`,
       line("Formality of their world", values.formality),
-      "Give three registers — everyday, client-facing and the highest-stakes day — with the pieces for each and what signals what.",
+      "Give three registers (everyday, client-facing and the highest-stakes day) with the pieces for each and what signals what.",
     )),
 
   lookCommand("brandambassadorlook", "Ambassador look", "Align how someone looks with a brand or campaign.",
@@ -245,7 +245,7 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
     (values) => compose(
       `Adapt the wardrobe for ${text(values.season)} in ${text(values.location)}.`,
       line("What they own", values.wardrobe),
-      "Say what the climate there actually demands — humidity, sun, indoor air conditioning, rain — and what to layer, swap, store and add.",
+      "Say what the climate there actually demands (humidity, sun, indoor air conditioning, rain) and what to layer, swap, store and add.",
     )),
 
   lookCommand("packinglist", "Packing list", "A trip's wardrobe, planned so it all works together.",
@@ -256,6 +256,6 @@ export const PEOPLE_COMMANDS: CommandDefinition[] = [
       `Plan the wardrobe for this trip: ${text(values.trip)}.`,
       line("Luggage", values.luggage),
       "Give the packing list by category with quantities, the outfits it produces day by day, and what to wear on the plane.",
-      "Everything must earn its place — say what each piece does and cut what only does one thing.",
+      "Everything must earn its place. Say what each piece does and cut what only does one thing.",
     )),
 ];

@@ -139,7 +139,7 @@ export async function createCalendarEvent(db: any, connection: Connection, booki
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        summary: `Project consultation — ${booking.guest_name}`,
+        summary: `Project consultation: ${booking.guest_name}`,
         description,
         start: { dateTime: booking.starts_at, timeZone: page.timezone },
         end: { dateTime: booking.ends_at, timeZone: page.timezone },
@@ -155,7 +155,7 @@ export async function createCalendarEvent(db: any, connection: Connection, booki
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: 'outlook.timezone="UTC"' },
     body: JSON.stringify({
-      subject: `Project consultation — ${booking.guest_name}`,
+      subject: `Project consultation: ${booking.guest_name}`,
       body: { contentType: "text", content: description },
       start: { dateTime: booking.starts_at.replace(/Z$/, ""), timeZone: "UTC" },
       end: { dateTime: booking.ends_at.replace(/Z$/, ""), timeZone: "UTC" },
@@ -186,7 +186,7 @@ export async function updateCalendarEvent(db: any, connection: Connection, booki
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          summary: `Project consultation — ${booking.guest_name}`,
+          summary: `Project consultation: ${booking.guest_name}`,
           description,
           start: { dateTime: booking.starts_at, timeZone: page.timezone },
           end: { dateTime: booking.ends_at, timeZone: page.timezone },
@@ -202,7 +202,7 @@ export async function updateCalendarEvent(db: any, connection: Connection, booki
     method: "PATCH",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: 'outlook.timezone="UTC"' },
     body: JSON.stringify({
-      subject: `Project consultation — ${booking.guest_name}`,
+      subject: `Project consultation: ${booking.guest_name}`,
       body: { contentType: "text", content: description },
       start: { dateTime: booking.starts_at.replace(/Z$/, ""), timeZone: "UTC" },
       end: { dateTime: booking.ends_at.replace(/Z$/, ""), timeZone: "UTC" },

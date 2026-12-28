@@ -172,7 +172,7 @@ export default function AgentProjectSidebar({
                   {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12 w-full rounded-md" />)}
                 </div>
               ) : runs.length === 0 ? (
-                <p className="px-2 pt-4 text-[11px] italic text-gray-400">No runs yet — pick an agent and start.</p>
+                <p className="px-2 pt-4 text-[11px] italic text-gray-400">No runs yet. Pick an agent and start.</p>
               ) : filteredRuns.length === 0 ? (
                 <div className="px-2 pt-4 text-center">
                   <p className="text-[11px] text-gray-500">No runs match.</p>

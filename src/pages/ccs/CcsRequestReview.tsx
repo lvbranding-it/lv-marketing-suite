@@ -67,10 +67,10 @@ export default function CcsRequestReview() {
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-semibold text-foreground">{client?.company_name ?? "—"}</h1>
+              <h1 className="text-2xl font-semibold text-foreground">{client?.company_name ?? "-"}</h1>
               <CcsStatusBadge status={request.status as CcsRequestStatus} />
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{project?.project_name} · {project?.project_number || "—"} · {request.recipient_name ?? request.recipient_email}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{project?.project_name} · {project?.project_number || "-"} · {request.recipient_name ?? request.recipient_email}</p>
             {snapshot?.confirmation_number && <p className="mt-1 font-mono text-xs text-muted-foreground">{snapshot.confirmation_number}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -101,7 +101,7 @@ export default function CcsRequestReview() {
           {/* Timeline */}
           <Card title="Completion timeline" icon={Clock}>
             {timeline.map(([label, iso]) => (
-              <Row key={label} label={label} value={iso ? format(new Date(iso), "MMM d, yyyy · h:mma") : "—"} muted={!iso} />
+              <Row key={label} label={label} value={iso ? format(new Date(iso), "MMM d, yyyy · h:mma") : "-"} muted={!iso} />
             ))}
           </Card>
 
@@ -110,10 +110,10 @@ export default function CcsRequestReview() {
             {signature ? (
               <>
                 <Row label="Name" value={signature.signer_name} />
-                <Row label="Title" value={signature.signer_title || "—"} />
-                <Row label="Email" value={signature.signer_email || "—"} />
+                <Row label="Title" value={signature.signer_title || "-"} />
+                <Row label="Email" value={signature.signer_email || "-"} />
                 <Row label="Type" value={signature.signature_type} />
-                <Row label="Signed" value={signature.signed_at ? format(new Date(signature.signed_at), "MMM d, yyyy") : "—"} />
+                <Row label="Signed" value={signature.signed_at ? format(new Date(signature.signed_at), "MMM d, yyyy") : "-"} />
                 {signature.ip_address && <Row label="IP" value={String(signature.ip_address)} />}
               </>
             ) : <p className="text-sm text-muted-foreground">Not yet signed.</p>}
@@ -139,7 +139,7 @@ export default function CcsRequestReview() {
             {uses.length ? (
               <>
                 <Row label="Expected use" value={uses.join(", ")} />
-                <Row label="Platforms" value={intended?.expected_platforms || "—"} />
+                <Row label="Platforms" value={intended?.expected_platforms || "-"} />
                 <Row label="Implementation may be requested" value={intended?.implementation_may_be_requested ? "Yes" : "No"} />
                 {intended?.client_notes && <p className="mt-2 text-xs text-muted-foreground">{intended.client_notes}</p>}
               </>
@@ -151,8 +151,8 @@ export default function CcsRequestReview() {
             {hasPrior ? (
               <>
                 <Row label="Status" value={priorUse.prior_use_status} />
-                <Row label="Platform / advisor" value={priorUse.platforms_or_advisors || "—"} />
-                <Row label="Materials" value={(priorUse.materials_shared ?? []).join(", ") || "—"} />
+                <Row label="Platform / advisor" value={priorUse.platforms_or_advisors || "-"} />
+                <Row label="Materials" value={(priorUse.materials_shared ?? []).join(", ") || "-"} />
                 <Row label="Review requested" value={priorUse.lv_review_requested ? "Yes" : "No"} />
                 <Row label="Implementation requested" value={priorUse.implementation_requested ? "Yes" : "No"} />
               </>
@@ -169,7 +169,7 @@ export default function CcsRequestReview() {
                   <p className="text-sm font-medium text-foreground">{c.field_name}</p>
                   <span className="rounded bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{c.review_status}</span>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">“{c.current_value || "—"}” → <span className="text-foreground">“{c.proposed_value || "—"}”</span></p>
+                <p className="mt-1 text-xs text-muted-foreground">“{c.current_value || "-"}” → <span className="text-foreground">“{c.proposed_value || "-"}”</span></p>
                 {c.review_status === "pending" && (
                   <div className="mt-2 flex gap-2">
                     <button onClick={() => actions.reviewCorrection.mutate({ correctionId: c.id, status: "applied" })} className="rounded bg-primary px-2 py-1 text-xs text-primary-foreground">Mark applied</button>

@@ -23,7 +23,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Collateral design",              desc: "Brochures, decks, print, and sales materials",             icon: FileText },
     { title: "Campaign creative",              desc: "Concept-to-launch creative for a specific campaign",       icon: Megaphone },
     { title: "Brand activation",               desc: "Experiential and in-person brand moments",                 icon: Sparkles },
-    { title: "Not sure yet — help me scope it", desc: "We'll recommend the right approach",                      icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it", desc: "We'll recommend the right approach",                      icon: PartyPopper },
   ],
 
   timeframeLabel: "When do you need it?",

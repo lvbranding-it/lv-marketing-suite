@@ -150,9 +150,9 @@ export default function CcsProjects() {
                   <tr key={p.id} className="border-b border-border/60 last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-3">
                       <Link to={`/ccs/projects/${p.id}`} className="font-medium text-foreground hover:text-primary">{p.project_name}</Link>
-                      <p className="text-xs text-muted-foreground">{p.project_number || "—"} · {servicesSummary(p.service_types, p.project_type)}</p>
+                      <p className="text-xs text-muted-foreground">{p.project_number || "-"} · {servicesSummary(p.service_types, p.project_type)}</p>
                     </td>
-                    <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">{p.client?.company_name ?? "—"}</td>
+                    <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">{p.client?.company_name ?? "-"}</td>
                     <td className="hidden px-4 py-3 text-muted-foreground lg:table-cell">{PROJECT_PHASE_LABEL[p.current_phase]}</td>
                     <td className="px-4 py-3 text-muted-foreground">{p.included_revision_rounds}</td>
                     <td className="px-4 py-3 text-right">

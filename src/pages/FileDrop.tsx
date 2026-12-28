@@ -171,8 +171,8 @@ function SubmissionsPanel({ requestId }: { requestId: string }) {
               )}
               {group.rows.map((s) => (
                 <tr key={s.id} className="hover:bg-muted/30 transition-colors">
-                  {showSender && <td className="py-2 pr-3 font-medium">{s.uploader_name || "—"}</td>}
-                  {showSender && <td className="py-2 pr-3 text-muted-foreground">{s.uploader_email || "—"}</td>}
+                  {showSender && <td className="py-2 pr-3 font-medium">{s.uploader_name || "-"}</td>}
+                  {showSender && <td className="py-2 pr-3 text-muted-foreground">{s.uploader_email || "-"}</td>}
                   <td className="py-2 pr-3 max-w-[180px] truncate" title={s.file_name}>{s.file_name}</td>
                   <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">{formatBytes(s.file_size)}</td>
                   <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">
@@ -847,7 +847,7 @@ export default function FileDrop() {
               <div>
                 <p className="text-base font-semibold">No drop links yet</p>
                 <p className="text-sm text-muted-foreground mt-1 max-w-xs">
-                  Create a shareable link and send it to a client — they can drag &amp; drop files without needing an account.
+                  Create a shareable link and send it to a client. They can drag &amp; drop files without needing an account.
                 </p>
               </div>
               <Button onClick={() => setDropDialogOpen(true)} className="gap-2">

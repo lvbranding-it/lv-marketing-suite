@@ -39,7 +39,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       `Write ${countOf(values, 8)} taglines for ${text(values.brand)}.`,
       `What it must stand for: ${text(values.position)}.`,
-      "A tagline outlives a campaign, so avoid anything tied to an offer or a season. Number them, keep them under six words where you can, and vary the mechanism — a claim, a promise, an instruction, a turn of phrase.",
+      "A tagline outlives a campaign, so avoid anything tied to an offer or a season. Number them, keep them under six words where you can, and vary the mechanism: a claim, a promise, an instruction, a turn of phrase.",
       "No rhyming for its own sake, and nothing that would fit any competitor equally well.",
     ),
   }),
@@ -56,7 +56,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       `Write ${countOf(values, 3)} captions for ${text(values.channel)} about: ${text(values.subject)}.`,
       line("Tone", values.tone),
-      "Match the channel's length and conventions. Vary the opening — not every one should start with a question.",
+      "Match the channel's length and conventions. Vary the opening. Not every one should start with a question.",
       "Hashtags only where the channel expects them, and only a handful. No emoji padding.",
     ),
   }),
@@ -112,7 +112,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
         "Rewrite the selected copy in the brand voice, keeping its meaning and length.",
         line("Traits", values.traits),
         context.brandName ? line("Brand", context.brandName) : "",
-        "Show the original and the rewrite side by side, and name what changed in each — it is the difference that teaches the voice.",
+        "Show the original and the rewrite side by side, and name what changed in each. It is the difference that teaches the voice.",
       )
       : compose(
         "Define a brand voice system that a writer who has never met this client could use tomorrow.",
@@ -195,7 +195,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       "Explain the strategic logic behind the selected work.",
       line("Written for", values.audience),
-      "Say what the work is doing and why that follows from the brief — the thinking, not a description of what can already be seen.",
+      "Say what the work is doing and why that follows from the brief: the thinking, not a description of what can already be seen.",
       "Be honest about the trade-off it makes. Work that gives nothing up is usually work that decided nothing.",
     ),
   }),
@@ -250,7 +250,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
       `Write ${countOf(values, 5)} variants of the selected copy. Vary: ${text(values.vary)}.`,
       text(values.hold) ? `Hold constant: ${text(values.hold)}.` : "",
       "Number them and say in a few words what each one changes, so a test can be read afterwards.",
-      "A variant that changes nothing meaningful is not a variant — do not pad the list to reach the number.",
+      "A variant that changes nothing meaningful is not a variant. Do not pad the list to reach the number.",
     ),
   }),
 
@@ -267,7 +267,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
       "Shorten the selected copy.",
       line("Target", values.target),
       line("Must survive", values.keep),
-      "Keep the meaning and the voice. Cut words, not ideas — and if the only way to hit the target is to lose an idea, say which one and why.",
+      "Keep the meaning and the voice. Cut words, not ideas. If the only way to hit the target is to lose an idea, say which one and why.",
     ),
   }),
 
@@ -318,7 +318,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       `Proofread the selected copy in ${text(values.variant) === "es" ? "Spanish" : text(values.variant) === "uk" ? "UK English" : "US English"}.`,
       line("House style", values.style),
-      "Give the corrected text first, then a list of what you changed and why — grammar, consistency and clarity separately.",
+      "Give the corrected text first, then a list of what you changed and why: grammar, consistency and clarity separately.",
       "Do not rewrite for style unless it is actually wrong. Flag anything ambiguous rather than guessing what was meant.",
     ),
   }),
@@ -335,7 +335,7 @@ export const COPY_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       `Expand this into a series of ${countOf(values, 6)} pieces for ${text(values.channel)}: ${text(values.idea)}.`,
       "For each: the angle, the hook, what it covers, and what it leaves for the next one.",
-      "A series is not the same post six ways — each piece must be worth seeing on its own and better in sequence.",
+      "A series is not the same post six ways. Each piece must be worth seeing on its own and better in sequence.",
     ),
   }),
 

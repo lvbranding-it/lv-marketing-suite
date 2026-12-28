@@ -445,14 +445,14 @@ export default function ContactSlideOver({ contact, onClose, onUpdate }: Props) 
                       {contact.email}
                     </a>
                   ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
+                    <span className="text-muted-foreground text-sm">-</span>
                   )}
                 </InfoRow>
                 <InfoRow icon={<Phone size={14} />} label="Phone">
                   {contact.phone ? (
                     <span className="text-sm">{contact.phone}</span>
                   ) : (
-                    <span className="text-muted-foreground text-sm">—</span>
+                    <span className="text-muted-foreground text-sm">-</span>
                   )}
                 </InfoRow>
                 {contact.linkedin_url && (
@@ -556,7 +556,7 @@ export default function ContactSlideOver({ contact, onClose, onUpdate }: Props) 
               <Section title="Tags">
                 {tags.length === 0 && (
                   <p className="text-xs text-muted-foreground mb-1.5">
-                    No tags yet — click <strong>Add tag</strong> below to assign one.
+                    No tags yet. Click <strong>Add tag</strong> below to assign one.
                   </p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
@@ -822,7 +822,7 @@ export default function ContactSlideOver({ contact, onClose, onUpdate }: Props) 
                     <VerifyPillInline
                       label="Email domain"
                       live={verification.email.mx_valid}
-                      detail={verification.email.domain ?? "—"}
+                      detail={verification.email.domain ?? "-"}
                     />
                     <VerifyPillInline
                       label="LinkedIn"
@@ -846,7 +846,7 @@ export default function ContactSlideOver({ contact, onClose, onUpdate }: Props) 
                   <div className="flex items-center gap-1.5 mb-3">
                     <ShieldCheck size={12} className="text-primary" />
                     <span className="text-xs font-semibold text-primary uppercase tracking-wide">
-                      AI Research — verified data
+                      AI Research (verified data)
                     </span>
                     {researchStreaming && (
                       <Loader2 size={10} className="animate-spin text-muted-foreground ml-1" />

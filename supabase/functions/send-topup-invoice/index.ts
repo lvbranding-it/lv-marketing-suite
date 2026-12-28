@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
         invoiceId: session.wave_invoice_id,
         to: [session.client_email],
         // A session that bills every photo has no package for them to be "extra" to.
-        subject: `Your ${session.charge_every_photo ? "photos" : "extra photos"} invoice — ${session.name}`,
+        subject: `Your ${session.charge_every_photo ? "photos" : "extra photos"} invoice: ${session.name}`,
         message: `Please find your invoice for the ${session.charge_every_photo ? "" : "additional "}photos selected during your photography session: ${session.name}.`,
         attachPDF: true,
       },

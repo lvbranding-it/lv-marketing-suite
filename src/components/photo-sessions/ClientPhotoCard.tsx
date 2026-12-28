@@ -142,7 +142,7 @@ export default function ClientPhotoCard({
             className="w-full flex items-center justify-center gap-1.5 bg-primary py-1.5 text-primary-foreground text-xs font-semibold transition-colors hover:bg-primary/90"
           >
             <CheckCircle2 size={13} />
-            {disabled ? "Selected" : "Selected — tap to remove"}
+            {disabled ? "Selected" : "Selected. Tap to remove"}
           </button>
         ) : disabled ? (
           // Selection is read-only — the package size never blocks extra picks

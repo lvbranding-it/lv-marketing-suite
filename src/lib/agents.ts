@@ -97,7 +97,7 @@ export const agents: AgentConfig[] = [
     name:           "Website Audit + Rewrite + SEO",
     shortName:      "Website Audit",
     category:       "delivery",
-    description:    "Audit a website for clarity, conversion, and SEO — then provide rewritten copy and a fix plan.",
+    description:    "Audit a website for clarity, conversion, and SEO, then provide rewritten copy and a fix plan.",
     icon:           Globe,
     maxQuestions:   5,
     requiredFields: ["website_url"],

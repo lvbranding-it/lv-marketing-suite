@@ -16,12 +16,12 @@ describe("what a session bills for the photos picked", () => {
   it("bills every photo when the session has no package", () => {
     const charges = photoCharges({ photo_limit: 6, extra_photo_price: "40.00", charge_every_photo: true }, 5);
     expect(charges).toEqual({ everyPhoto: true, included: 0, billed: 5, price: 40, total: 200 });
-    expect(chargeLine(charges)).toBe("Photo selection — 5 photos");
+    expect(chargeLine(charges)).toBe("Photo selection: 5 photos");
   });
 
   it("reads a session from before the setting existed as a package session", () => {
     expect(photoCharges({ photo_limit: 2, extra_photo_price: 25 }, 3)).toMatchObject({ everyPhoto: false, billed: 1, total: 25 });
-    expect(chargeLine({ everyPhoto: false, billed: 1 })).toBe("Extra photo selection — 1 photo beyond package limit");
+    expect(chargeLine({ everyPhoto: false, billed: 1 })).toBe("Extra photo selection: 1 photo beyond package limit");
   });
 
   it("rounds to the cent and ignores nonsense", () => {

@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
       input: {
         invoiceId: session.session_invoice_id,
         to: [session.client_email],
-        subject: `Your invoice — ${session.name}`,
+        subject: `Your invoice: ${session.name}`,
         message: `Please find your invoice for the photography session: ${session.name}.`,
         attachPDF: true,
       },

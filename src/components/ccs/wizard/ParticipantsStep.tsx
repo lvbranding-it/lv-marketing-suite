@@ -18,10 +18,10 @@ export default function ParticipantsStep({
   onCorrection: (corrections: Array<Record<string, unknown>>) => Promise<void>;
 }) {
   const roles: { field: string; label: string; value: string }[] = [
-    { field: "primary_client_contact", label: "Primary contact", value: project?.primary_client_contact || "—" },
-    { field: "final_client_approver", label: "Final approver", value: project?.final_client_approver || "—" },
-    { field: "additional_reviewers", label: "Additional reviewers", value: (project?.additional_reviewers ?? []).join(", ") || "—" },
-    { field: "cost_authorizer", label: "Authorized to approve additional costs", value: project?.cost_authorizer || "—" },
+    { field: "primary_client_contact", label: "Primary contact", value: project?.primary_client_contact || "-" },
+    { field: "final_client_approver", label: "Final approver", value: project?.final_client_approver || "-" },
+    { field: "additional_reviewers", label: "Additional reviewers", value: (project?.additional_reviewers ?? []).join(", ") || "-" },
+    { field: "cost_authorizer", label: "Authorized to approve additional costs", value: project?.cost_authorizer || "-" },
   ];
 
   const correct = answers.participants_correct as string | undefined;

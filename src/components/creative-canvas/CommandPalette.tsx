@@ -73,7 +73,7 @@ export default function CommandPalette({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search commands — try “outfit”, “relight”, “headline”…"
+            placeholder="Search commands. Try “outfit”, “relight”, “headline”…"
             className="h-8 border-0 px-0 shadow-none focus-visible:ring-0"
           />
           <span className="hidden shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground sm:flex">

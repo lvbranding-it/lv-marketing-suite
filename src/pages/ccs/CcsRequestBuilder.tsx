@@ -378,7 +378,7 @@ function StepClientProject({ form, set, clients, clientProjects, selectClient, l
                     <div key={c.id} className="flex items-center justify-between gap-3 border-b border-border/60 px-3 py-2 last:border-0">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-foreground">{c.company || name || c.email || "Contact"}</p>
-                        <p className="truncate text-xs text-muted-foreground">{[name, c.email].filter(Boolean).join(" · ") || "—"}</p>
+                        <p className="truncate text-xs text-muted-foreground">{[name, c.email].filter(Boolean).join(" · ") || "-"}</p>
                       </div>
                       <Button size="sm" variant="outline" onClick={() => addFromCrm(c)} disabled={importContact.isPending}><UserPlus size={13} className="mr-1" /> Use</Button>
                     </div>
@@ -545,11 +545,11 @@ function StepReview({ form, set, templateVersion }: StepProps & { templateVersio
       <div className="rounded-lg bg-muted/40 p-4 text-sm">
         <p className="mb-2 font-medium text-foreground">Summary</p>
         <dl className="grid grid-cols-2 gap-y-1 text-muted-foreground">
-          <dt>Project</dt><dd className="text-right text-foreground">{form.project_name || "—"}</dd>
+          <dt>Project</dt><dd className="text-right text-foreground">{form.project_name || "-"}</dd>
           <dt>Included revision rounds</dt><dd className="text-right text-foreground">{form.included_revision_rounds}</dd>
           <dt>Collaboration terms enabled</dt><dd className="text-right text-foreground">{enabledCount(form.collaboration)} / {COLLABORATION_TERMS.length}</dd>
           <dt>IP terms enabled</dt><dd className="text-right text-foreground">{enabledCount(form.ip)} / {IP_TERMS.length}</dd>
-          <dt>Template version</dt><dd className="text-right text-foreground">{templateVersion ?? "—"}</dd>
+          <dt>Template version</dt><dd className="text-right text-foreground">{templateVersion ?? "-"}</dd>
         </dl>
       </div>
     </div>

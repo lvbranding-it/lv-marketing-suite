@@ -25,7 +25,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Producción y edición de video",   desc: "Concepto, grabación y postproducción",          icon: Clapperboard },
     { title: "Cobertura de evento",             desc: "Cobertura de foto + video de tu evento",        icon: CalendarDays },
     { title: "Dron / aéreo",                    desc: "Foto y video aéreo para propiedades y eventos", icon: Plane },
-    { title: "Aún no estoy seguro — ayúdame a definirlo", desc: "Te recomendamos el paquete adecuado",  icon: PartyPopper },
+    { title: "Aún no estoy seguro. Ayúdame a definirlo", desc: "Te recomendamos el paquete adecuado",  icon: PartyPopper },
   ],
 
   industries: [

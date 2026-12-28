@@ -45,5 +45,5 @@ export function photoCharges(session: PhotoPricing, picked: number): PhotoCharge
 /** The invoice line for the billed photos. */
 export function chargeLine({ everyPhoto, billed }: Pick<PhotoCharges, "everyPhoto" | "billed">) {
   const photos = `${billed} photo${billed === 1 ? "" : "s"}`;
-  return everyPhoto ? `Photo selection — ${photos}` : `Extra photo selection — ${photos} beyond package limit`;
+  return everyPhoto ? `Photo selection: ${photos}` : `Extra photo selection: ${photos} beyond package limit`;
 }

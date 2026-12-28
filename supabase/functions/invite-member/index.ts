@@ -47,7 +47,7 @@ function buildInviteEmail(opts: {
     admin: [
       { label: "1. 📊 Dashboard", desc: "Full visibility into all team activity and workspace stats" },
       { label: "2. 📧 Campaigns", desc: "Create, send, and track email blasts across your contact lists" },
-      { label: "3. 👥 Contacts", desc: "Full CRM access — import, research, tag, and manage all prospects" },
+      { label: "3. 👥 Contacts", desc: "Full CRM access: import, research, tag, and manage all prospects" },
       { label: "4. 📁 Projects", desc: "Create and manage all client projects and AI-generated outputs" },
       { label: "5. ⚡ Skills", desc: "Access all 33 AI marketing tools for the full team" },
       { label: "6. ⚙️ Settings", desc: "Manage team members, roles, and feature access for your workspace" },
@@ -60,7 +60,7 @@ function buildInviteEmail(opts: {
             <tr>
               <td style="padding:6px 0;font-size:14px;color:#374151;line-height:1.6;">
                 <span style="font-weight:600;color:#231F20;">${s.label}</span>
-                — ${s.desc}
+                <br>${s.desc}
               </td>
             </tr>`).join("");
 
@@ -124,7 +124,7 @@ function buildInviteEmail(opts: {
           </h3>
           <p style="margin:0 0 16px;font-size:14px;color:#4B5563;line-height:1.7;">
             LV Branding's Marketing Suite is an AI-powered workspace for crafting campaigns,
-            managing contacts, and running marketing strategies — all in one place.
+            managing contacts, and running marketing strategies, all in one place.
             Here's what you'll have access to:
           </p>
 

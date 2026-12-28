@@ -116,7 +116,7 @@ serve(async (req) => {
       body: JSON.stringify({
         personalizations: [{ to: [{ email: booking.guest_email, name: booking.guest_name }] }],
         from: { email: FROM_EMAIL, name: FROM_NAME },
-        subject: `Appointment confirmed — ${booking.event_name}`,
+        subject: `Appointment confirmed: ${booking.event_name}`,
         content: [{ type: "text/html", value: bookingEmail(booking) }],
         tracking_settings: { click_tracking: { enable: false, enable_text: false } },
       }),

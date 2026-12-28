@@ -20,7 +20,7 @@ const KINDS: Array<{ value: CreativeEdgeKind; label: string; caption: string; ic
   {
     value: "sequence",
     label: "Then",
-    caption: "Comes before the other card. Sets running order and export order — never direction.",
+    caption: "Comes before the other card. Sets running order and export order, never direction.",
     icon: ListOrdered,
   },
 ];

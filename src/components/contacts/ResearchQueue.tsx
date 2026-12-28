@@ -176,7 +176,7 @@ function ResearchCard({ contact }: { contact: ImportedContact }) {
             )}
           </div>
           <p className="text-xs text-muted-foreground truncate">
-            {[contact.title, contact.company].filter(Boolean).join(" · ") || "—"}
+            {[contact.title, contact.company].filter(Boolean).join(" · ") || "-"}
           </p>
         </div>
 
@@ -251,7 +251,7 @@ function ResearchCard({ contact }: { contact: ImportedContact }) {
               <VerifyPill
                 label="Email domain"
                 live={verification.email.mx_valid}
-                detail={verification.email.domain ?? "—"}
+                detail={verification.email.domain ?? "-"}
               />
               <VerifyPill
                 label="LinkedIn"
@@ -267,7 +267,7 @@ function ResearchCard({ contact }: { contact: ImportedContact }) {
               <div className="flex items-center gap-1.5 mb-2">
                 <ShieldCheck size={11} className="text-primary" />
                 <span className="text-[10px] font-semibold text-primary uppercase tracking-wide">
-                  AI Research — verified data
+                  AI Research (verified data)
                 </span>
                 {isBusy && (
                   <Loader2 size={10} className="animate-spin text-muted-foreground ml-1" />

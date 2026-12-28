@@ -184,7 +184,7 @@ export default function RecipientSelector({ selected, onChange }: Props) {
       );
       onChange([...selected, ...toAdd]);
       setCsvError(parsed.length > toAdd.length
-        ? `Added ${toAdd.length} contacts (${parsed.length - toAdd.length} skipped — already selected or suppressed).`
+        ? `Added ${toAdd.length} contacts (${parsed.length - toAdd.length} skipped, already selected or suppressed).`
         : `Added ${toAdd.length} contacts from CSV.`
       );
     };
@@ -286,7 +286,7 @@ export default function RecipientSelector({ selected, onChange }: Props) {
             if (allTagNames.length === 0) {
               return (
                 <p className="text-[10px] text-muted-foreground/60 italic">
-                  No tags yet — go to <a href="/contacts" className="underline hover:text-primary">Contacts</a> to create and assign tags to your contacts.
+                  No tags yet. Go to <a href="/contacts" className="underline hover:text-primary">Contacts</a> to create and assign tags to your contacts.
                 </p>
               );
             }

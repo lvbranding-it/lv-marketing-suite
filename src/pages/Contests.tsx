@@ -291,11 +291,11 @@ export default function Contests() {
                       <p className="font-medium">{c.title}</p>
                       <p className="text-xs text-muted-foreground font-mono">/vote/{c.slug}</p>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{c.client_name ?? "—"}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{c.client_name ?? "-"}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                       {c.voting_closes_at
                         ? formatDistanceToNow(new Date(c.voting_closes_at), { addSuffix: true })
-                        : "—"}
+                        : "-"}
                     </td>
                     <td className="px-4 py-3">
                       <Badge className={cn("text-xs border", STATUS[c.status].class)}>

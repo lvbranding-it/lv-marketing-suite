@@ -167,7 +167,7 @@ export default function EventPhotoModeration() {
   return (
     <AppShell>
       <Header
-        title={event ? `${event.name} — Photos` : "Photo Moderation"}
+        title={event ? `${event.name}: Photos` : "Photo Moderation"}
         subtitle="Review, approve, feature, or reject submitted photos"
         actions={
           <div className="flex items-center gap-2">

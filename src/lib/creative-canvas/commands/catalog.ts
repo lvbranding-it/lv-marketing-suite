@@ -82,7 +82,7 @@ const LIVE: CommandDefinition[] = [
     selection: {
       types: ["image", "reference", "generation"], min: 2, max: 2, requiresArtwork: true,
       label: "Subject photo, then outfit reference",
-      roles: ["Subject photo — the person to keep", "Outfit reference — the clothing to transfer"],
+      roles: ["Subject photo: the person to keep", "Outfit reference: the clothing to transfer"],
     },
     inputs: [
       { key: "preserve", label: "Must stay unchanged", type: "textarea", defaultValue: "Face, hair, pose, body and background", required: true,
@@ -101,9 +101,9 @@ const LIVE: CommandDefinition[] = [
     status: "live",
     runs: (values) => Number(values.count ?? 1),
     instruction: (values) => [
-      `Keep the person from the first image exactly as they are — ${text(values.preserve) || "face, hair, pose, body and background"} must be identical.`,
+      `Keep the person from the first image exactly as they are: ${text(values.preserve) || "face, hair, pose, body and background"} must be identical.`,
       "Replace only their clothing with the outfit worn in the second image: match its colour, fabric, cut, length, drape and detailing.",
-      "The result is a single photograph of the person from the first image. The second image is a clothing reference only — it must not appear in the output.",
+      "The result is a single photograph of the person from the first image. The second image is a clothing reference only. It must not appear in the output.",
       text(values.notes),
       NO_TEXT,
       PERSON_RULES,
@@ -118,7 +118,7 @@ const LIVE: CommandDefinition[] = [
     description: "Build a set of coordinated looks on one subject and group them into a frame.",
     selection: {
       types: ["image", "reference", "generation"], min: 1, max: 1, requiresArtwork: true,
-      label: "Subject photo", roles: ["Subject photo — the person to style"],
+      label: "Subject photo", roles: ["Subject photo: the person to style"],
     },
     inputs: [
       { key: "occasion", label: "Occasion or context", type: "text", required: true, placeholder: "Founder press day, resort weekend, gallery opening…" },
@@ -139,7 +139,7 @@ const LIVE: CommandDefinition[] = [
       `Restyle the person in the supplied photograph for: ${text(values.occasion)}.`,
       text(values.direction),
       "Change only clothing, footwear and accessories. Keep the person's face, hair, body and pose exactly as they are.",
-      "This is one look from a coordinated set — make it clearly distinct from a plain restatement of the original outfit.",
+      "This is one look from a coordinated set. Make it clearly distinct from a plain restatement of the original outfit.",
       context.brandName ? `Brand context: ${context.brandName}.` : "",
       NO_TEXT,
       PERSON_RULES,
@@ -209,7 +209,7 @@ const LIVE: CommandDefinition[] = [
     runs: (values) => Number(values.count ?? 1),
     instruction: (values) => [
       `Replace the background of the first image with: ${text(values.environment)}.`,
-      "Keep the main subject exactly as it is — same shape, pose, proportions, colour and detail.",
+      "Keep the main subject exactly as it is: same shape, pose, proportions, colour and detail.",
       values.matchlighting === false
         ? "Keep the subject's original lighting untouched."
         : "Relight the subject so it sits believably in the new environment: match direction, colour temperature, contact shadows and reflected light.",
@@ -298,7 +298,7 @@ const LIVE: CommandDefinition[] = [
     instruction: (values) => [
       `Photograph this exact product in a new composition: ${text(values.setting)}.`,
       text(values.lighting) ? `Lighting: ${text(values.lighting)}.` : "",
-      "Reproduce the product itself with total fidelity — shape, proportions, colour, material, finish and any label or marking must be unchanged and undistorted.",
+      "Reproduce the product itself with total fidelity: shape, proportions, colour, material, finish and any label or marking must be unchanged and undistorted.",
       text(values.notes),
       NO_TEXT,
     ].filter(Boolean).join("\n\n"),
@@ -456,7 +456,7 @@ const LIVE: CommandDefinition[] = [
     safety: "standard",
     status: "live",
     instruction: (values) => [
-      "Adapt the selected copy for the other market. Preserve intent, positioning, voice and cultural fit — do not translate word for word.",
+      "Adapt the selected copy for the other market. Preserve intent, positioning, voice and cultural fit. Do not translate word for word.",
       text(values.market) ? `Market: ${text(values.market)}.` : "",
       text(values.notes),
       "Where a phrase cannot carry over, write the version that does the same job and note in one line what you changed and why.",

@@ -44,7 +44,7 @@ export const PERSON_ADVICE_RULES = [
   "Work only from what is visible in the supplied photograph and what the person has said they want.",
   "Do not infer or comment on ethnicity, health, disability, religion, sexual orientation or personality.",
   "Do not score, rank or assess attractiveness, and make no negative judgement about the person's body or face.",
-  "Describe fit, proportion, colour and styling neutrally and practically — what works and why, never what is wrong with them.",
+  "Describe fit, proportion, colour and styling neutrally and practically: what works and why, never what is wrong with them.",
   "These are styling suggestions and preferences, not rules and not statements of fact about the person.",
 ].join(" ");
 

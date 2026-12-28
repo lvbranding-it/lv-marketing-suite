@@ -61,12 +61,12 @@ function formatVerification(v: VerifyResult): string {
     lines.push("**Website:** Not provided");
   } else if (v.website.live) {
     lines.push(
-      `**Website (${v.website.url}):** Responding — HTTP ${v.website.status}` +
+      `**Website (${v.website.url}):** Responding, HTTP ${v.website.status}` +
       (v.website.redirected_to ? ` (redirects to ${v.website.redirected_to})` : "")
     );
   } else {
     lines.push(
-      `**Website (${v.website.url}):** Not responding — ${
+      `**Website (${v.website.url}):** Not responding, ${
         v.website.error ?? `HTTP ${v.website.status ?? "timeout"}`
       }`
     );
@@ -79,12 +79,12 @@ function formatVerification(v: VerifyResult): string {
     lines.push(`**Email (${v.email.address}):** Invalid format`);
   } else if (v.email.mx_valid) {
     lines.push(
-      `**Email domain (@${v.email.domain}):** Valid — MX records confirmed` +
+      `**Email domain (@${v.email.domain}):** Valid, MX records confirmed` +
       (v.email.mx_records.length ? ` (${v.email.mx_records[0]})` : "")
     );
   } else {
     lines.push(
-      `**Email domain (@${v.email.domain}):** No MX records found — domain likely cannot receive email`
+      `**Email domain (@${v.email.domain}):** No MX records found. The domain likely cannot receive email`
     );
   }
 
@@ -92,7 +92,7 @@ function formatVerification(v: VerifyResult): string {
   if (!v.linkedin.url) {
     lines.push("**LinkedIn:** Not provided");
   } else if (v.linkedin.format_valid) {
-    lines.push(`**LinkedIn:** Valid format — linkedin.com/in/${v.linkedin.username}`);
+    lines.push(`**LinkedIn:** Valid format (linkedin.com/in/${v.linkedin.username})`);
   } else {
     lines.push(`**LinkedIn (${v.linkedin.url}):** Not a valid LinkedIn profile URL`);
   }
@@ -103,7 +103,7 @@ function formatVerification(v: VerifyResult): string {
 // ── System prompt ────────────────────────────────────────────────────────────
 export const RESEARCH_SYSTEM_PROMPT = `You are a B2B sales intelligence analyst. Your job is to assess whether a contact is a real, reachable prospect worth pursuing.
 
-You will receive contact data AND the results of actual HTTP verification checks that have already been run. Base your analysis on these real results — do not guess or speculate about things that have already been verified.
+You will receive contact data AND the results of actual HTTP verification checks that have already been run. Base your analysis on these real results. Do not guess or speculate about things that have already been verified.
 
 Return a research brief with exactly these sections:
 
@@ -123,7 +123,7 @@ Cite any specific concerns from the verification data (dead website, bad email d
 Choose exactly one: **Strong Lead** / **Needs More Research** / **Likely Invalid**
 One sentence. Reference the most decisive verification result.
 
-Be direct and concise — 2 sentences max per section. Do not use emoji.`;
+Be direct and concise: 2 sentences max per section. Do not use emoji.`;
 
 // ── Build the user message with real verification data ────────────────────────
 export function buildResearchPrompt(c: ImportedContact, verification: VerifyResult | null): string {
@@ -142,7 +142,7 @@ export function buildResearchPrompt(c: ImportedContact, verification: VerifyResu
 
   const verificationSection = verification
     ? formatVerification(verification)
-    : "\n## Pre-Verification Results\nVerification checks could not be completed — use caution.";
+    : "\n## Pre-Verification Results\nVerification checks could not be completed. Use caution.";
 
   return (
     `Please research and assess this B2B contact:\n\n${contactLines.join("\n")}` +

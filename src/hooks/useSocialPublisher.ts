@@ -20,6 +20,8 @@ export interface SocialAccount {
   profile_image_url: string | null;
   /** The Facebook Page this account is, or is linked to; it ties a brand's two accounts together. */
   page_id: string | null;
+  /** The client project BOSS reads when it writes this brand's captions. */
+  project_id?: string | null;
   status: "active" | "inactive" | "action_required";
   is_selected: boolean;
   capabilities: Record<string, unknown>;

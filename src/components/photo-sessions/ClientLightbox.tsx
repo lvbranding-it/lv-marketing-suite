@@ -200,7 +200,7 @@ export default function ClientLightbox({
               onClick={() => onToggle(photo)}
             >
               <CheckCircle2 size={16} />
-              {disabled ? "Selected" : "Selected — Tap to Deselect"}
+              {disabled ? "Selected" : "Selected. Tap to Deselect"}
             </Button>
           ) : (
             <Button

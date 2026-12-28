@@ -384,7 +384,7 @@ export default function ImageStudio() {
                 : <><Download size={15} /> Export PNG ({ratio.w}×{ratio.h})</>}
             </Button>
             <p className="text-[11px] text-muted-foreground text-center mt-2">
-              Everything runs in your browser — nothing is uploaded.
+              Everything runs in your browser. Nothing is uploaded.
             </p>
           </div>
         </aside>

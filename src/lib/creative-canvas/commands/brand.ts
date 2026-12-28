@@ -55,7 +55,7 @@ export const BRAND_COMMANDS: CommandDefinition[] = [
     instruction: (values) => compose(
       "Extract and organise the colour system in the selected work.",
       line("Intended use", values.use),
-      "Give approximate HEX values with names, organised by role — primary, secondary, neutrals, accent — and say the proportion each occupies.",
+      "Give approximate HEX values with names, organised by role (primary, secondary, neutrals, accent) and say the proportion each occupies.",
       "Note that values read from an image are approximate and affected by compression and lighting; say so rather than presenting them as exact.",
       "Flag any pair that would fail contrast requirements for text.",
     ),
@@ -161,7 +161,7 @@ export const BRAND_COMMANDS: CommandDefinition[] = [
       line("Mandatories", values.mandatories),
       "Go through composition and hierarchy · copy, spelling and consistency · brand rules · every mandatory, present or missing · anything that will fail at the destination's size or crop.",
       "Report only what is actually wrong, each with where it is. End with a clear go or no-go and the reason.",
-      "You are reading a rendering, not a production file — say what still needs checking at source.",
+      "You are reading a rendering, not a production file, so say what still needs checking at source.",
     ),
   }),
 

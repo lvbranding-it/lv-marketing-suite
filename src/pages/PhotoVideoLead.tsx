@@ -24,7 +24,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Video production & editing",     desc: "Concept, filming, and post-production",           icon: Clapperboard },
     { title: "Event coverage",                 desc: "Photo + video coverage of your event",            icon: CalendarDays },
     { title: "Drone / aerial",                 desc: "Aerial photo and video for properties & events",  icon: Plane },
-    { title: "Not sure yet — help me scope it", desc: "We'll recommend the right package",              icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it", desc: "We'll recommend the right package",              icon: PartyPopper },
   ],
 
   industries: [

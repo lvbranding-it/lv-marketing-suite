@@ -190,7 +190,7 @@ export default function ProjectDetail() {
               </span>
             )}
             {!project.context_complete && (
-              <span className="text-xs text-muted-foreground">— not set up yet</span>
+              <span className="text-xs text-muted-foreground">(not set up yet)</span>
             )}
           </div>
           <Button variant="ghost" size="sm" className="text-xs" onClick={() => setShowWizard(true)}>

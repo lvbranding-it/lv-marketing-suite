@@ -47,7 +47,7 @@ function walk(node: ProseMirrorNode, blocks: string[]) {
   if (name === "codeBlock") {
     blocks.push(node.textContent);
   } else if (name === "horizontalRule") {
-    blocks.push("———");
+    blocks.push("---");
   } else if (name === "image") {
     blocks.push(`[Image: ${node.attrs.alt || "Reference image"}]`);
   } else if (LISTS.has(name)) {

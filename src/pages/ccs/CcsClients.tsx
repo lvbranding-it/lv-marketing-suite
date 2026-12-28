@@ -108,7 +108,7 @@ export default function CcsClients() {
                       {c.status === "archived" && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-500">Archived</span>}
                     </td>
                     <td className="hidden px-4 py-3 text-muted-foreground md:table-cell">
-                      {c.primary_contact_name || "—"}
+                      {c.primary_contact_name || "-"}
                       {c.primary_contact_email ? <span className="block text-xs">{c.primary_contact_email}</span> : null}
                     </td>
                     <td className="hidden px-4 py-3 text-xs text-muted-foreground lg:table-cell">{format(new Date(c.created_at), "MMM d, yyyy")}</td>
@@ -223,7 +223,7 @@ function ContactPicker({ open, onOpenChange, existing }: { open: boolean; onOpen
               <div key={c.id} className="flex items-center justify-between gap-3 border-b border-border/60 px-3 py-2.5 last:border-0">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">{c.company || name || c.email || "Contact"}</p>
-                  <p className="truncate text-xs text-muted-foreground">{[name, c.email].filter(Boolean).join(" · ") || "—"}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[name, c.email].filter(Boolean).join(" · ") || "-"}</p>
                 </div>
                 {linked ? (
                   <span className="shrink-0 rounded bg-muted px-2 py-1 text-[11px] text-muted-foreground">Added</span>

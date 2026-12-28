@@ -82,7 +82,7 @@ describe("the recorded detail", () => {
 
 describe("recording a skipped recipient", () => {
   it("counts an unsubscribe as an unsubscribe", () => {
-    expect(suppressionSkip("unsubscribed")).toEqual({ status: "unsubscribed", note: "Skipped — unsubscribed" });
+    expect(suppressionSkip("unsubscribed")).toEqual({ status: "unsubscribed", note: "Skipped: unsubscribed" });
   });
 
   it("does not file a dead mailbox under unsubscribed", () => {

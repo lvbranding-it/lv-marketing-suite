@@ -168,7 +168,7 @@ export default function EventExperiences() {
     <AppShell>
       <Header
         title="Event Experiences"
-        subtitle="Live event engagement — scan, capture, moderate, display"
+        subtitle="Live event engagement: scan, capture, moderate, display"
         actions={
           <Button size="sm" onClick={() => navigate("/event-experiences/new")} className="gap-1.5">
             <Plus size={14} /> New Event
@@ -208,7 +208,7 @@ export default function EventExperiences() {
             <div>
               <p className="text-base font-semibold">No events yet</p>
               <p className="text-sm text-muted-foreground mt-1 max-w-xs">
-                Create your first live event experience — attendees scan a QR code, upload photos, and see them on the big screen.
+                Create your first live event experience. Attendees scan a QR code, upload photos, and see them on the big screen.
               </p>
             </div>
             <Button onClick={() => navigate("/event-experiences/new")} className="gap-1.5">

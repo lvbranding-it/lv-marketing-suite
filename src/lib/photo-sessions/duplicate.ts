@@ -52,14 +52,15 @@ export function photosForDuplicate<T extends PhotoToCarry>(photos: T[], pick: Ph
     }));
 }
 
-const SELECTION_SUFFIX = / — Selection (\d+)$/;
+// Sessions duplicated before December 2026 are named with a dash.
+const SELECTION_SUFFIX = /(?:,| —) Selection (\d+)$/;
 
-/** "Smith Wedding" becomes "Smith Wedding — Selection 2"; a second duplicate, "— Selection 3". */
+/** "Smith Wedding" becomes "Smith Wedding, Selection 2"; a second duplicate, ", Selection 3". */
 export function nextSelectionName(name: string) {
   const trimmed = name.trim();
   const match = trimmed.match(SELECTION_SUFFIX);
-  if (!match) return `${trimmed} — Selection 2`;
-  return trimmed.replace(SELECTION_SUFFIX, ` — Selection ${Number(match[1]) + 1}`);
+  if (!match) return `${trimmed}, Selection 2`;
+  return trimmed.replace(SELECTION_SUFFIX, `, Selection ${Number(match[1]) + 1}`);
 }
 
 /**

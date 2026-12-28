@@ -372,8 +372,8 @@ export default function IntakeForm() {
                 <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs text-emerald-700 -mt-1">
                   <Sparkles size={12} className="text-emerald-500 shrink-0" />
                   {lang === "es"
-                    ? "Pre-llenado desde tu perfil — actualiza cualquier campo que haya cambiado."
-                    : "Pre-filled from your profile — update any field that's changed."}
+                    ? "Pre-llenado desde tu perfil. Actualiza cualquier campo que haya cambiado."
+                    : "Pre-filled from your profile. Update any field that's changed."}
                 </div>
               )}
               <Field label={t.fields.contact_name.label} required error={form1.formState.errors.contact_name?.message}>

@@ -44,7 +44,7 @@ export default function CcsClientDetail() {
                   {projects.map((p) => (
                     <Link key={p.id} to={`/ccs/projects/${p.id}`} className="rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary/40">
                       <p className="font-medium text-foreground">{p.project_name}</p>
-                      <p className="text-xs text-muted-foreground">{p.project_number || "No number"} · {p.project_type || "—"}</p>
+                      <p className="text-xs text-muted-foreground">{p.project_number || "No number"} · {p.project_type || "-"}</p>
                       <p className="mt-2 text-xs text-muted-foreground">Phase: {PROJECT_PHASE_LABEL[p.current_phase]} · {p.included_revision_rounds} revision rounds</p>
                     </Link>
                   ))}
@@ -63,7 +63,7 @@ export default function CcsClientDetail() {
                       {requests.map((r) => (
                         <tr key={r.id} className="border-b border-border/60 last:border-0">
                           <td className="px-4 py-3">
-                            <p className="font-medium text-foreground">{r.project?.project_name ?? "—"}</p>
+                            <p className="font-medium text-foreground">{r.project?.project_name ?? "-"}</p>
                             <p className="text-xs text-muted-foreground">{r.recipient_name ?? r.recipient_email ?? "No recipient"}</p>
                           </td>
                           <td className="px-4 py-3"><CcsStatusBadge status={r.status} /></td>

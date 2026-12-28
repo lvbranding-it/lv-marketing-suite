@@ -267,17 +267,17 @@ export default function CampaignDetail() {
                   <div key={r.id} className="sm:grid sm:grid-cols-[2fr_2fr_1.5fr_1fr_1fr] gap-3 px-3 sm:px-4 py-2.5 text-xs hover:bg-muted/30 flex sm:flex-none items-center sm:items-center justify-between sm:justify-normal">
                     <div className="flex-1 min-w-0 sm:contents">
                       <span className="truncate font-medium">
-                        {[r.first_name, r.last_name].filter(Boolean).join(" ") || "—"}
+                        {[r.first_name, r.last_name].filter(Boolean).join(" ") || "-"}
                       </span>
                       <span className="truncate text-muted-foreground hidden sm:block">{r.email}</span>
-                      <span className="truncate text-muted-foreground hidden sm:block">{r.company ?? "—"}</span>
+                      <span className="truncate text-muted-foreground hidden sm:block">{r.company ?? "-"}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className={cn("inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full font-medium", s.class)}>
                         {s.icon}{s.label}
                       </span>
                       <span className="text-[10px] text-muted-foreground hidden sm:block">
-                        {r.sent_at ? formatDistanceToNow(new Date(r.sent_at), { addSuffix: true }) : "—"}
+                        {r.sent_at ? formatDistanceToNow(new Date(r.sent_at), { addSuffix: true }) : "-"}
                       </span>
                     </div>
                   </div>

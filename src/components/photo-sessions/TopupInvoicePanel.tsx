@@ -122,7 +122,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
               {charges.everyPhoto ? "Photos" : "Extra photos"}{extraCount > 0 ? ` (×${extraCount} @ $${charges.price.toFixed(2)})` : ""}
             </span>
             <span className={`font-semibold ${extraCount > 0 ? "text-amber-700" : "text-muted-foreground"}`}>
-              {extraCount > 0 ? `$${extraTotal.toFixed(2)}` : "—"}
+              {extraCount > 0 ? `$${extraTotal.toFixed(2)}` : "-"}
             </span>
           </div>
         </div>
@@ -137,7 +137,7 @@ export default function TopupInvoicePanel({ session, photos }: TopupInvoicePanel
         {/* State: finalized, no extras */}
         {isFinalized && extraCount === 0 && (
           <p className="text-xs text-green-700">
-            {charges.everyPhoto ? "The client confirmed without picking any photos — nothing to invoice." : "✓ Client selected within the included limit — no extra charge."}
+            {charges.everyPhoto ? "The client confirmed without picking any photos. Nothing to invoice." : "✓ Client selected within the included limit. No extra charge."}
           </p>
         )}
 

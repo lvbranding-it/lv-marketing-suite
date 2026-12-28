@@ -76,7 +76,7 @@ export default function PipelineView({ contacts, onSelect }: Props) {
         <SummaryCard label="In Pipeline" value={String(contacts.length)} />
         <SummaryCard label="Pipeline Value" value={formatCurrency(totalValue)} />
         <SummaryCard label="Won" value={String(wonCount)} />
-        <SummaryCard label="Avg Deal" value={avgDeal > 0 ? formatCurrency(avgDeal) : "—"} />
+        <SummaryCard label="Avg Deal" value={avgDeal > 0 ? formatCurrency(avgDeal) : "-"} />
       </div>
 
       {/* Kanban columns */}

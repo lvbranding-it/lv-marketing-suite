@@ -115,7 +115,7 @@ export default function AcceptInvite() {
         if (errMsg && !data?.ok) {
           if (errMsg.toLowerCase().includes("already exists") || errMsg.toLowerCase().includes("already been registered")) {
             setMode("signin");
-            throw new Error("An account with this email already exists — please sign in below.");
+            throw new Error("An account with this email already exists. Please sign in below.");
           }
           throw new Error(errMsg);
         }
@@ -125,7 +125,7 @@ export default function AcceptInvite() {
         if (signInErr) {
           // If sign-in fails after creation, the account exists but password may differ
           setMode("signin");
-          throw new Error("Account created — please sign in with your password below.");
+          throw new Error("Account created. Please sign in with your password below.");
         }
         setState("success");
         setTimeout(() => navigate("/dashboard"), 1500);

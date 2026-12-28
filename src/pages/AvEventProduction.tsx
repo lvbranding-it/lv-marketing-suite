@@ -24,7 +24,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Multi-Camera Live Coverage & Broadcasting", desc: "Five-camera live-to-screen coverage",          icon: Video },
     { title: "Branded Graphics & Sponsor Visibility",     desc: "On-screen branding & sponsor packages",        icon: Sparkles },
     { title: "Interactive Experiences & Photo Systems",   desc: "Attendee photo system + audience interaction", icon: Users },
-    { title: "Not sure yet — help me scope it",           desc: "We'll recommend the right package",            icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it",           desc: "We'll recommend the right package",            icon: PartyPopper },
   ],
 
   timeframeLabel: "When is the event?",

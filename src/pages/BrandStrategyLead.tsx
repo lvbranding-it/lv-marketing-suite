@@ -23,7 +23,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Logo design",                    desc: "A mark built on strategy, not trends",                icon: PenTool },
     { title: "Visual identity",                desc: "Colors, type, and a system that scales",              icon: Palette },
     { title: "Brand guidelines",               desc: "The playbook that keeps everything consistent",       icon: BookOpen },
-    { title: "Not sure yet — help me scope it", desc: "We'll recommend the right approach",                 icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it", desc: "We'll recommend the right approach",                 icon: PartyPopper },
   ],
 
   timeframeLabel: "When do you want to start?",
@@ -31,7 +31,7 @@ const config: ServiceLeadWizardConfig = {
   dateHint: "Target date, if you have one",
 
   venueLabel: "Do you have a current website or brand presence?",
-  venuePlaceholder: "yourcompany.com — or leave blank if starting fresh",
+  venuePlaceholder: "yourcompany.com, or leave blank if starting fresh",
 
   sizeLabel: "Company size",
   sizeOptions: ["Just me", "2–10", "11–50", "51–200", "200+"],

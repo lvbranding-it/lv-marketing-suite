@@ -21,12 +21,12 @@ const config: ServiceLeadWizardConfig = {
   services: [
     { title: "Búsqueda pagada (Google Ads)", desc: "Captura la demanda que ya está buscando",                                    icon: Search },
     { title: "Social pagado",                desc: "Anuncios en Meta, Instagram, LinkedIn y TikTok",                             icon: Megaphone },
-    { title: "SEO",                          desc: "Optimización para buscadores — posiciónate en las búsquedas clave",           icon: TrendingUp },
-    { title: "GEO",                          desc: "Optimización para motores generativos — aparece en respuestas de IA (ChatGPT, Gemini)", icon: Sparkles },
-    { title: "AEO",                          desc: "Optimización para motores de respuesta — gana fragmentos destacados y respuestas por voz", icon: MessageSquare },
+    { title: "SEO",                          desc: "Optimización para buscadores: posiciónate en las búsquedas clave",           icon: TrendingUp },
+    { title: "GEO",                          desc: "Optimización para motores generativos: aparece en respuestas de IA (ChatGPT, Gemini)", icon: Sparkles },
+    { title: "AEO",                          desc: "Optimización para motores de respuesta: gana fragmentos destacados y respuestas por voz", icon: MessageSquare },
     { title: "Email marketing",              desc: "Campañas y automatizaciones que convierten",                                 icon: Mail },
     { title: "Estrategia de campaña",        desc: "Planeación de embudo completo ligada a objetivos",                           icon: Target },
-    { title: "Aún no estoy seguro — ayúdame a definirlo", desc: "Te recomendamos la mezcla adecuada",                            icon: PartyPopper },
+    { title: "Aún no estoy seguro. Ayúdame a definirlo", desc: "Te recomendamos la mezcla adecuada",                            icon: PartyPopper },
   ],
 
   timeframeLabel: "¿Cuándo quieres empezar?",

@@ -81,7 +81,7 @@ export default function PhotoUploadZone({ sessionId, orgId, nextOrder }: PhotoUp
           {dragging ? "Drop photos here" : "Drop photos or click to upload"}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
-          JPEG, PNG or WebP — max 15 MB each. Shown in file-name order.
+          JPEG, PNG or WebP, max 15 MB each. Shown in file-name order.
         </p>
         <input
           ref={inputRef}

@@ -86,15 +86,15 @@ export type SkipRecord = { status: "unsubscribed" | "failed"; note: string };
 export function suppressionSkip(reason: string | null | undefined): SkipRecord {
   switch (reason) {
     case "unsubscribed":
-      return { status: "unsubscribed", note: "Skipped — unsubscribed" };
+      return { status: "unsubscribed", note: "Skipped: unsubscribed" };
     case "spam":
-      return { status: "failed", note: "Skipped — reported as spam" };
+      return { status: "failed", note: "Skipped: reported as spam" };
     case "invalid":
-      return { status: "failed", note: "Skipped — address is invalid" };
+      return { status: "failed", note: "Skipped: address is invalid" };
     case "bounced":
-      return { status: "failed", note: "Skipped — previously bounced" };
+      return { status: "failed", note: "Skipped: previously bounced" };
     default:
       // Suppressed for a reason nobody recorded. It is still not an unsubscribe.
-      return { status: "failed", note: "Skipped — on the suppression list" };
+      return { status: "failed", note: "Skipped: on the suppression list" };
   }
 }

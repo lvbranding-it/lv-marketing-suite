@@ -29,8 +29,8 @@ import { cn } from "@/lib/utils";
 
 const STATUS_LABELS: Record<Contest["status"], string> = {
   draft:            "Draft",
-  active:           "Active — accepting votes",
-  closed:           "Closed — no more votes",
+  active:           "Active (accepting votes)",
+  closed:           "Closed (no more votes)",
   winner_announced: "Winner Announced",
 };
 const STATUS_BADGE: Record<Contest["status"], string> = {
@@ -379,7 +379,7 @@ function ContestantsTab({ contest }: { contest: Contest }) {
       {contestants.length === 0 ? (
         <div className="py-12 text-center border-2 border-dashed rounded-xl">
           <Trophy size={32} className="mx-auto text-gray-200 mb-2" />
-          <p className="text-sm text-gray-400">No contestants yet — add the first entry.</p>
+          <p className="text-sm text-gray-400">No contestants yet. Add the first entry.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -546,7 +546,7 @@ function VotesTab({ contest }: { contest: Contest }) {
           <Crown size={20} className="text-violet-600 shrink-0" />
           <div>
             <p className="font-semibold text-violet-800">
-              {contestants.find((c) => c.id === contest.winner_contestant_id)?.name} — Winner
+              {contestants.find((c) => c.id === contest.winner_contestant_id)?.name}, Winner
             </p>
             <p className="text-xs text-violet-600">The winner has been announced publicly.</p>
           </div>
@@ -654,7 +654,7 @@ function VotersTab({ contest }: { contest: Contest }) {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {vote.verified_at ? new Date(vote.verified_at).toLocaleString() : "—"}
+                        {vote.verified_at ? new Date(vote.verified_at).toLocaleString() : "-"}
                       </td>
                     </tr>
                   );

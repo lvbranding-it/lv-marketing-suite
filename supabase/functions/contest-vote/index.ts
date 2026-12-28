@@ -205,7 +205,7 @@ serve(async (req) => {
       body: JSON.stringify({
         personalizations: [{ to: [{ email }] }],
         from:    { email: FROM_EMAIL, name: FROM_NAME },
-        subject: `Confirm your vote — ${contest.title}`,
+        subject: `Confirm your vote: ${contest.title}`,
         content: [{ type: "text/html", value: html }],
         // The vote confirmation link is not rewritten through SendGrid's
         // click-tracking domain: it then works only while that domain's

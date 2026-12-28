@@ -17,7 +17,7 @@ import {
 
 const SYSTEM_PROMPT = `You are an expert B2B email marketing copywriter for LV Branding, a Houston-based full-service marketing agency.
 
-Write a personalized, professional B2B email campaign. Return EXACTLY this format — no extra text before or after:
+Write a personalized, professional B2B email campaign. Return EXACTLY this format, with no extra text before or after:
 
 SUBJECT: [compelling subject line, max 60 chars, no all-caps]
 PREVIEW: [preheader text, 85-100 chars, extends subject naturally]
@@ -48,7 +48,7 @@ const BUILTIN_BLOCKS: BuiltinBlock[] = [
   },
   {
     name: "Text + Image",
-    html: `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:20px 0;"><tr><td style="vertical-align:middle;padding:0 20px 0 0;"><h2 style="margin:0 0 10px;font-size:20px;font-weight:700;color:#111827;">Your Headline Here</h2><p style="margin:0 0 14px;color:#4b5563;font-size:14px;line-height:1.65;">Describe your service or offer. Keep it concise — 2-3 sentences is ideal for email.</p><a href="${LINK_PLACEHOLDER}" style="display:inline-block;background:#CB2039;color:#ffffff;text-decoration:none;padding:9px 22px;border-radius:6px;font-weight:600;font-size:13px;">Get Started →</a></td><td width="42%" style="vertical-align:middle;"><img src="${IMG_PLACEHOLDER}" width="100%" style="border-radius:8px;display:block;max-width:240px;" alt=""/></td></tr></table>`,
+    html: `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:20px 0;"><tr><td style="vertical-align:middle;padding:0 20px 0 0;"><h2 style="margin:0 0 10px;font-size:20px;font-weight:700;color:#111827;">Your Headline Here</h2><p style="margin:0 0 14px;color:#4b5563;font-size:14px;line-height:1.65;">Describe your service or offer. Keep it concise. 2-3 sentences is ideal for email.</p><a href="${LINK_PLACEHOLDER}" style="display:inline-block;background:#CB2039;color:#ffffff;text-decoration:none;padding:9px 22px;border-radius:6px;font-weight:600;font-size:13px;">Get Started →</a></td><td width="42%" style="vertical-align:middle;"><img src="${IMG_PLACEHOLDER}" width="100%" style="border-radius:8px;display:block;max-width:240px;" alt=""/></td></tr></table>`,
   },
   {
     name: "3-Feature Columns",
@@ -595,7 +595,7 @@ export default function EmailComposer({
         <div>
           <label className="text-[10px] uppercase tracking-widest text-muted-foreground block mb-1.5">Campaign Name</label>
           <Input value={campaignName} onChange={(e) => onCampaignNameChange(e.target.value)}
-            placeholder="e.g. Spring Outreach — Real Estate" className="h-9 text-sm" />
+            placeholder="e.g. Spring Outreach: Real Estate" className="h-9 text-sm" />
         </div>
 
         {/* AI Intent */}
@@ -648,7 +648,7 @@ export default function EmailComposer({
             value={tiptapHtml}
             onChange={setTiptapHtml}
             onInsertBlock={addBlock}
-            placeholder="Start writing your email — or use the AI writer above to generate it."
+            placeholder="Start writing your email, or use the AI writer above to generate it."
           />
         </div>
 

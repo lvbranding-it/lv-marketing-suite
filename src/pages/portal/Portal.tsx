@@ -620,7 +620,7 @@ function PortalWorkspaceView({
                             {stats.isLoading && !preview
                               ? "…"
                               : stats.isError
-                                ? "—"
+                                ? "-"
                                 : numbers[i]}
                           </p>
                         </div>
@@ -790,13 +790,13 @@ function PortalWorkspaceView({
                             />
                           </div>
                           <h3 className="font-semibold mt-4">
-                            {l.company || "—"}
+                            {l.company || "-"}
                           </h3>
                           <p className="text-sm text-muted-foreground mt-1">
                             {l.first_name} {l.last_name}
                           </p>
                           <p className="text-sm mt-4 line-clamp-2">
-                            {l.next_action || l.service || "—"}
+                            {l.next_action || l.service || "-"}
                           </p>
                           <p className="text-xs text-muted-foreground mt-4 flex gap-2 items-center">
                             <Clock3 size={13} />
@@ -836,7 +836,7 @@ function PortalWorkspaceView({
                                     onClick={() => navigate({ lead: l.id })}
                                     className="text-left font-medium hover:text-primary"
                                   >
-                                    {l.company || "—"}
+                                    {l.company || "-"}
                                   </button>
                                   <p className="text-xs text-muted-foreground mt-1">
                                     {l.first_name} {l.last_name}
@@ -846,7 +846,7 @@ function PortalWorkspaceView({
                                   <StageBadge stage={l.shared_stage} />
                                 </td>
                                 <td className="px-5 py-5 max-w-52 text-muted-foreground">
-                                  {l.next_action || "—"}
+                                  {l.next_action || "-"}
                                 </td>
                                 <td className="px-5 py-5 whitespace-nowrap">
                                   <span

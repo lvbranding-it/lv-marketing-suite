@@ -127,10 +127,10 @@ export default function CcsReviewWizard() {
   const canContinue = step?.key === "prior_use" || !requireAcks || isStepComplete(step);
 
   const summary: [string, string][] = [
-    ["Client", data.client?.company_name ?? "—"],
-    ["Project", project.project_name ?? "—"],
-    ["Included revision rounds", String(project.included_revision_rounds ?? "—")],
-    ["Final approver", project.final_client_approver ?? "—"],
+    ["Client", data.client?.company_name ?? "-"],
+    ["Project", project.project_name ?? "-"],
+    ["Included revision rounds", String(project.included_revision_rounds ?? "-")],
+    ["Final approver", project.final_client_approver ?? "-"],
     ["AI / external input", aiUseLabel(answers.external_ai_input?.expected_use)],
     ["Prior-use disclosure", priorLabel(data.priorUse?.prior_use_status)],
   ];
@@ -213,14 +213,14 @@ export default function CcsReviewWizard() {
 
 function aiUseLabel(uses: unknown): string {
   const arr = Array.isArray(uses) ? uses : [];
-  if (!arr.length) return "—";
+  if (!arr.length) return "-";
   if (arr.includes("none")) return "None planned";
   if (arr.length === 1 && arr[0] === "unsure") return "Undecided";
   return `${arr.length} selection${arr.length > 1 ? "s" : ""}`;
 }
 function priorLabel(status: unknown): string {
   const map: Record<string, string> = { no: "No", yes: "Yes", unsure: "Unsure", prefer_discuss: "Discuss directly" };
-  return typeof status === "string" ? (map[status] ?? "—") : "Not disclosed";
+  return typeof status === "string" ? (map[status] ?? "-") : "Not disclosed";
 }
 
 // ── Step 1: Welcome ────────────────────────────────────────────────────────────
@@ -230,13 +230,13 @@ function WelcomeStep({ step, data, answers, onAnswer }: { step: any; data: CcsWi
   const lead = data.request.config_json?.participants?.lvProjectLead;
   const intro = Array.isArray(step.intro) ? step.intro : [step.intro];
   const summary: [string, string][] = [
-    ["Client", data.client?.company_name ?? "—"],
-    ["Project", p.project_name ?? "—"],
-    ["Project number", p.project_number ?? "—"],
-    ["LV Branding lead", lead || "—"],
-    ["Included revision rounds", String(p.included_revision_rounds ?? "—")],
-    ["Current phase", p.current_phase ? PROJECT_PHASE_LABEL[p.current_phase as keyof typeof PROJECT_PHASE_LABEL] : "—"],
-    ["Estimated completion", p.estimated_completion_date ?? "—"],
+    ["Client", data.client?.company_name ?? "-"],
+    ["Project", p.project_name ?? "-"],
+    ["Project number", p.project_number ?? "-"],
+    ["LV Branding lead", lead || "-"],
+    ["Included revision rounds", String(p.included_revision_rounds ?? "-")],
+    ["Current phase", p.current_phase ? PROJECT_PHASE_LABEL[p.current_phase as keyof typeof PROJECT_PHASE_LABEL] : "-"],
+    ["Estimated completion", p.estimated_completion_date ?? "-"],
   ];
   return (
     <div className="space-y-5">
@@ -279,7 +279,7 @@ function CompletionSuccess({ confirmation }: { confirmation: string }) {
     <div className="max-w-md rounded-2xl border border-border bg-background p-8 text-center">
       <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary"><Check size={28} /></div>
       <LVLogo size={32} className="mx-auto mb-3" />
-      <h1 className="text-xl font-semibold text-foreground">Thank you — all set</h1>
+      <h1 className="text-xl font-semibold text-foreground">Thank you, you're all set</h1>
       <p className="mt-2 text-sm text-muted-foreground">Your Creative Collaboration Standard has been signed and submitted to LV Branding.</p>
       <div className="mt-4 rounded-lg bg-muted/50 p-3 text-sm">
         <p className="text-xs text-muted-foreground">Confirmation number</p>

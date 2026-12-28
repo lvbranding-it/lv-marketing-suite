@@ -88,6 +88,34 @@ post published here is matched to the one on Instagram, are in
 `src/lib/instagramGrid.ts`. When Instagram cannot be read, the board shows the
 posts made here and says why. Instagram does not report pinned posts.
 
+## Write with BOSS
+
+The composer's "Write with BOSS" panel calls `social-writer`, which writes the
+internal title, the Facebook caption and the Instagram caption (with hashtags)
+for the chosen destinations. It fills the composer's own fields: nothing is
+saved, scheduled or published until a person does it, and Undo brings back what
+was there before.
+
+For each draft BOSS reads:
+
+- the idea or script typed in the panel, the goal and the language;
+- up to 10 pictures, shrunk in the browser, including the text on carousel
+  slides. For a video it sees only the cover, so paste the script;
+- the brand's recent captions, from posts made here and from Instagram;
+- the strategy document of the client project linked to the brand. Owners and
+  admins choose it once in the panel (`social_accounts.project_id`). A brand
+  without a project still works, from its captions alone.
+
+Apply `supabase/migrations/20261228170000_social_brand_project.sql` before
+deploying the function, which reads that column:
+
+```sh
+npx supabase functions deploy social-writer --project-ref kgdeqwjuspiqraxrlcew
+```
+
+The prompt and the reply format are in `_shared/social-writer.ts`. Each draft is
+logged in `branch_usage_events` as `social_writer`, with its cost.
+
 ## Recurring worker
 
 `20261001200000_social_publisher_worker.sql` installs the one-minute `pg_cron`

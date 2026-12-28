@@ -24,7 +24,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Diseño de material",           desc: "Folletos, presentaciones, impresos y ventas",    icon: FileText },
     { title: "Creatividad de campaña",       desc: "Del concepto al lanzamiento de una campaña",     icon: Megaphone },
     { title: "Activación de marca",          desc: "Momentos de marca experienciales y presenciales", icon: Sparkles },
-    { title: "Aún no estoy seguro — ayúdame a definirlo", desc: "Te recomendamos el enfoque adecuado", icon: PartyPopper },
+    { title: "Aún no estoy seguro. Ayúdame a definirlo", desc: "Te recomendamos el enfoque adecuado", icon: PartyPopper },
   ],
 
   timeframeLabel: "¿Cuándo lo necesitas?",

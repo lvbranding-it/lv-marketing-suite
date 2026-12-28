@@ -312,7 +312,7 @@ const RichEmailEditor = forwardRef<RichEmailEditorHandle, Props>(function RichEm
             }).run()}
             active={Boolean(editor.getAttributes("image").fullBleed)}
             title={editor.getAttributes("image").fullBleed
-              ? "Image runs edge to edge — click to inset it"
+              ? "Image runs edge to edge. Click to inset it"
               : "Run this image edge to edge"}
           >
             <Maximize2 size={13} />

@@ -114,7 +114,7 @@ const CONSENT: Record<CommandSafety, ConsentRequirement | null> = {
   person_likeness: {
     title: "Using someone's likeness",
     confirmation: "Confirm you have permission to use this person's image.",
-    note: "Results are visual simulations, kept as new objects — your original photograph is never altered. The command works only from what is visible and will not infer anything about the person.",
+    note: "Results are visual simulations, kept as new objects. Your original photograph is never altered. The command works only from what is visible and will not infer anything about the person.",
   },
   synthetic_person: {
     title: "Synthetic content",
@@ -202,7 +202,7 @@ export function checkCommand(
       problems.push(
         rule.min === 1
           ? `Select ${rule.label.toLowerCase()} on the canvas first.`
-          : `Select ${rule.min} objects — ${rule.label.toLowerCase()}.`,
+          : `Select ${rule.min} objects: ${rule.label.toLowerCase()}.`,
       );
       if (rule.requiresArtwork && muted.length) {
         problems.push(`${muted.length === 1 ? "One selected picture has" : `${muted.length} selected pictures have`} “Include in AI context” unticked, so ${muted.length === 1 ? "it is" : "they are"} not counted.`);

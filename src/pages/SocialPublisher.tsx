@@ -40,6 +40,7 @@ import { socialBrands, type SocialBrand } from "@/lib/socialBrands";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import BrandChips from "@/components/social/BrandChips";
+import CaptionWriter from "@/components/social/CaptionWriter";
 import CreativeBoard from "@/components/social/CreativeBoard";
 import EditorialCalendar from "@/components/social/EditorialCalendar";
 import { CategorySelect, CategoryBadge } from "@/components/social/SocialCategorySelect";
@@ -128,8 +129,8 @@ function VariantPreview({ variant, compact = false }: { variant: SocialVariant; 
   );
 }
 
-function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, editing = null }: {
-  open: boolean; onOpenChange: (open: boolean) => void; accounts: SocialAccount[]; timezone: string; approvalRequired: boolean; canSchedule?: boolean;
+function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, canLinkProjects = false, editing = null }: {
+  open: boolean; onOpenChange: (open: boolean) => void; accounts: SocialAccount[]; timezone: string; approvalRequired: boolean; canSchedule?: boolean; canLinkProjects?: boolean;
   /** A post to edit; without one, the composer makes a new post. */
   editing?: SocialPost | null;
 }) {
@@ -270,6 +271,15 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
                 </button>
               ))}</div> : <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">Connect Meta to choose a Page or Instagram account.</div>}
             </div>
+            <CaptionWriter
+              selected={selected}
+              accounts={accounts}
+              formats={formats}
+              media={previews}
+              value={{ title: draft.title, facebookCaption: draft.facebookCaption, instagramCaption: draft.instagramCaption }}
+              onChange={(text) => setDraft((current) => ({ ...current, ...text }))}
+              canLink={canLinkProjects}
+            />
             {selected.some((account) => account.platform === "facebook") && (
               <div className="space-y-3 rounded-xl border p-4">
                 <div className="flex items-center justify-between"><Label className="flex items-center gap-2"><Facebook className="h-4 w-4 text-[#1877F2]" />Facebook version</Label><Select value={draft.facebookFormat} onValueChange={(value) => setDraft({ ...draft, facebookFormat: value })}><SelectTrigger className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="text">Text</SelectItem><SelectItem value="link">Link</SelectItem><SelectItem value="image">Image</SelectItem><SelectItem value="video">Video</SelectItem></SelectContent></Select></div>
@@ -573,5 +583,5 @@ export default function SocialPublisher() {
       <TabsContent value="operations"><div className="grid gap-4 lg:grid-cols-[1.2fr_.8fr]"><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Publishing jobs</CardTitle></CardHeader><CardContent className="space-y-2">{posts.flatMap((post) => post.social_post_variants.flatMap((variant) => (variant.social_publish_jobs || []).map((job) => ({ post, variant, job })))).sort((a, b) => b.job.id.localeCompare(a.job.id)).map(({ post, variant, job }) => <div key={job.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><PlatformIcon platform={variant.platform} className="h-5 w-5" /><div><p className="text-sm font-medium">{post.title}</p><p className="text-xs text-muted-foreground">Attempt {job.attempt_count} · <span className="capitalize">{job.status}</span></p></div></div>{job.status === "failed" && isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => run(actions.retry.mutateAsync(job.id), "Channel retried.")}><RotateCcw className="mr-2 h-3.5 w-3.5" />Retry</Button>}</div>)}{!posts.some((post) => post.social_post_variants.some((variant) => variant.social_publish_jobs?.length)) && <p className="py-10 text-center text-sm text-muted-foreground">No publishing jobs yet.</p>}</CardContent></Card><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Recent activity</CardTitle></CardHeader><CardContent className="space-y-4">{(value?.activity || []).map((event: any) => <div key={event.id} className="flex gap-3"><div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" /><div><p className="text-sm font-medium capitalize">{String(event.action).replaceAll("_", " ")}</p><p className="text-xs text-muted-foreground">{format(new Date(event.created_at), "MMM d, h:mm a")}</p></div></div>)}{!value?.activity?.length && <p className="text-sm text-muted-foreground">Activity appears here as your team works.</p>}</CardContent></Card></div></TabsContent>
       <TabsContent value="connections"><ConnectionsPanel accounts={value?.accounts || []} connection={value?.connection} canManage={isAdmin} approvalRequired={value?.settings?.approval_required || false} onApprovalChange={setApprovalRequired} onAccountSelection={(accountId, selected) => run(actions.selectAccount.mutateAsync({ accountId, selected }), selected ? "Destination enabled." : "Destination disabled.")} busy={actions.connect.isPending || actions.sync.isPending || actions.disconnect.isPending} onConnect={() => run(actions.connect.mutateAsync(), "Opening Meta authorization…")} onSync={() => run(actions.sync.mutateAsync(), "Meta accounts synchronized.")} onDisconnect={() => run(actions.disconnect.mutateAsync(), "Meta disconnected.")} /></TabsContent>
     </Tabs>
-  </main></div><ComposerDialog open={composerOpen || !!editPost} onOpenChange={(open) => { setComposerOpen(open && !editPost); if (!open) setEditPost(null); }} editing={editPost} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
+  </main></div><ComposerDialog open={composerOpen || !!editPost} onOpenChange={(open) => { setComposerOpen(open && !editPost); if (!open) setEditPost(null); }} editing={editPost} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} canLinkProjects={isAdmin} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
 }

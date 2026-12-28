@@ -22,7 +22,7 @@ export const PROJECT_TYPES = [
 
 export function servicesSummary(services: string[] | null | undefined, fallback?: string | null): string {
   if (services && services.length) return services.join(" → ");
-  return fallback || "—";
+  return fallback || "-";
 }
 
 export const PROJECT_PHASE_LABEL: Record<CcsProjectPhase, string> = {
@@ -34,12 +34,12 @@ export const PROJECT_PHASE_LABEL: Record<CcsProjectPhase, string> = {
 };
 
 export function feeLabel(type: string | null | undefined, value: number | null | undefined): string {
-  if (value == null) return "—";
+  if (value == null) return "-";
   if (type === "percentage") return `${value}%`;
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
 }
 
 export function money(value: number | null | undefined): string {
-  if (value == null) return "—";
+  if (value == null) return "-";
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
 }

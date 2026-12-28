@@ -15,7 +15,7 @@ export interface AckDocData {
 }
 
 function fmtDate(iso?: string | null) {
-  if (!iso) return "—";
+  if (!iso) return "-";
   try { return new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }); } catch { return iso; }
 }
 
@@ -57,22 +57,22 @@ export default function CcsAcknowledgmentDoc({ data }: { data: AckDocData }) {
       {/* Parties */}
       <Section title="Project">
         <Grid rows={[
-          ["Client", client?.company_name ?? "—"],
-          ["Project", project?.project_name ?? "—"],
-          ["Project number", project?.project_number ?? "—"],
-          ["Current phase", project?.current_phase ? PROJECT_PHASE_LABEL[project.current_phase as keyof typeof PROJECT_PHASE_LABEL] : "—"],
+          ["Client", client?.company_name ?? "-"],
+          ["Project", project?.project_name ?? "-"],
+          ["Project number", project?.project_number ?? "-"],
+          ["Current phase", project?.current_phase ? PROJECT_PHASE_LABEL[project.current_phase as keyof typeof PROJECT_PHASE_LABEL] : "-"],
         ]} />
       </Section>
 
       {/* Revision terms */}
       <Section title="Revision & fee terms">
         <Grid rows={[
-          ["Included revision rounds", String(project?.included_revision_rounds ?? "—")],
+          ["Included revision rounds", String(project?.included_revision_rounds ?? "-")],
           ["Additional revision minimum", money(project?.additional_revision_minimum)],
           ["Hourly production rate", money(project?.hourly_production_rate)],
           ["Reopened phase fee", feeLabel(project?.reopened_phase_fee_type, project?.reopened_phase_fee_value)],
           ["Concept restart fee", feeLabel(project?.concept_restart_fee_type, project?.concept_restart_fee_value)],
-          ["Rush fee", project?.rush_fee_percentage != null ? `${project.rush_fee_percentage}%` : "—"],
+          ["Rush fee", project?.rush_fee_percentage != null ? `${project.rush_fee_percentage}%` : "-"],
         ]} />
         {project?.revision_definition && <p className="mt-2 text-[11px] italic text-gray-600">{project.revision_definition}</p>}
       </Section>
@@ -124,10 +124,10 @@ export default function CcsAcknowledgmentDoc({ data }: { data: AckDocData }) {
               ? <img src={signature.signature_data} alt="Signature" className="mb-2 h-16 border-b border-gray-300" />
               : <p className="mb-2 border-b border-gray-300 pb-1 text-lg" style={{ fontFamily: "'Fira Sans', cursive" }}>{signature.signature_data ?? signature.signer_name}</p>}
             <Grid rows={[
-              ["Name", signature.signer_name ?? "—"],
-              ["Title", signature.signer_title ?? "—"],
-              ["Company", signature.signer_company ?? "—"],
-              ["Email", signature.signer_email ?? "—"],
+              ["Name", signature.signer_name ?? "-"],
+              ["Title", signature.signer_title ?? "-"],
+              ["Company", signature.signer_company ?? "-"],
+              ["Email", signature.signer_email ?? "-"],
               ["Signed", fmtDate(signature.signed_at ?? data.signedAt)],
             ]} />
             {signature.consent_text && <p className="mt-2 text-[10px] leading-relaxed text-gray-500">{signature.consent_text}</p>}
@@ -137,7 +137,7 @@ export default function CcsAcknowledgmentDoc({ data }: { data: AckDocData }) {
 
       {/* Footer */}
       <div className="mt-6 border-t border-gray-300 pt-3 text-[10px] leading-relaxed text-gray-500">
-        <p>Template version {data.templateVersion ?? "—"} · Project terms version {data.projectTermsVersion ?? "—"}</p>
+        <p>Template version {data.templateVersion ?? "-"} · Project terms version {data.projectTermsVersion ?? "-"}</p>
         <p className="mt-1">{templateContent?.footerDisclaimer}</p>
       </div>
     </div>

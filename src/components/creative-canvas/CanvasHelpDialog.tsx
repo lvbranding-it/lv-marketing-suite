@@ -56,7 +56,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
           <div className="space-y-6 py-5 text-sm leading-relaxed text-muted-foreground">
 
             <Section title="Everything on the canvas is a card">
-              <p>A headline, a photo, a colour palette, an AI reply — all the same kind of object. Only the label changes.</p>
+              <p>A headline, a photo, a colour palette, an AI reply: all the same kind of object. Only the label changes.</p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {CARD_TYPES.map((card) => (
                   <span key={card.label} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${card.artwork ? "border-border text-foreground" : "border-border/60"}`}>
@@ -94,18 +94,18 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
                   <p className="mt-1 text-xs">Nothing comes along. You are asking about the direction itself, so what it informs is not context.</p>
                 </div>
               </div>
-              <p>Arrows only travel backwards, never forwards. Before you spend anything, the AI bar says what it picked up — <strong className="font-medium text-foreground">“2 selected · 1 connected”</strong>.</p>
+              <p>Arrows only travel backwards, never forwards. Before you spend anything, the AI bar says what it picked up: <strong className="font-medium text-foreground">“2 selected · 1 connected”</strong>.</p>
             </Section>
 
             <Section title="An arrow can mean “then” instead">
               <p>
                 Click any arrow and the panel on the right offers two meanings. <strong className="font-medium text-foreground">Informs</strong>
-                {" "}is the one above. <strong className="font-medium text-foreground">Then</strong> says <em>this comes before that</em> — slide 1
+                {" "}is the one above. <strong className="font-medium text-foreground">Then</strong> says <em>this comes before that</em>: slide 1
                 to slide 2 of a carousel, or the beats of a campaign. Those arrows are drawn in red and dashed.
               </p>
               <ul className="list-disc space-y-1.5 pl-5 marker:text-[#CB2039]">
                 <li>A <strong className="font-medium text-foreground">Then</strong> arrow never travels as direction. The first slide is not a brief for the second.</li>
-                <li>The AI is told where a card falls — <em>step 2 of 4, following “Hook”</em> — so it continues the story instead of restating it.</li>
+                <li>The AI is told where a card falls (<em>step 2 of 4, following “Hook”</em>) so it continues the story instead of restating it.</li>
                 <li>Chain a whole carousel and export it: the files are numbered in that order, whatever the layout looks like.</li>
               </ul>
               <p className="text-xs">Ordering needs one unbroken chain through everything you selected. A fork, a gap or a loop falls back to canvas position rather than guessing.</p>
@@ -114,7 +114,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
             <Section title="Selected is the subject. Connected is the direction.">
               <p>
                 What you selected is <em>what the work is about</em>. What is connected to it is <em>how the work should be done</em>.
-                The AI is told which is which, in those words — which is why attaching a mood board makes the result look like the
+                The AI is told which is which, in those words, which is why attaching a mood board makes the result look like the
                 mood board, instead of producing a picture of a mood board.
               </p>
             </Section>
@@ -122,7 +122,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
             <Section title="The tick box mutes a whole branch">
               <p>
                 Untick <strong className="font-medium text-foreground">Include in AI context</strong> on a card and everything behind
-                it stops flowing through as well — it closes the path rather than skipping one card. It applies to pictures too: an
+                it stops flowing through as well. It closes the path rather than skipping one card. It applies to pictures too: an
                 unticked photo is not sent. Use it to try something without a chain, instead of deleting the chain.
               </p>
             </Section>
@@ -135,7 +135,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
               <p>
                 Choose your directions across and your subjects down, and Canvas makes every combination. Each post is a normal,
                 separate generation with its own cost and its own retry, placed where its cell sits in the grid. If one fails the
-                others are untouched — the failed one leaves a marker in its slot so the grid never collapses.
+                others are untouched. The failed one leaves a marker in its slot so the grid never collapses.
               </p>
             </Section>
 
@@ -148,7 +148,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
                   </div>
                 ))}
               </dl>
-              <p>Files are numbered 01, 02, 03 so a set stays in order once it is unzipped. A complete chain of <strong className="font-medium text-foreground">Then</strong> arrows sets that order; otherwise it is reading order — across each row, then down. Pick the delivery size first and artwork is rendered at exactly those pixels.</p>
+              <p>Files are numbered 01, 02, 03 so a set stays in order once it is unzipped. A complete chain of <strong className="font-medium text-foreground">Then</strong> arrows sets that order; otherwise it is reading order: across each row, then down. Pick the delivery size first and artwork is rendered at exactly those pixels.</p>
             </Section>
 
             <Section title="Worth knowing">
@@ -166,7 +166,7 @@ export default function CanvasHelpDialog({ open, onOpenChange }: { open: boolean
             <Section title="Habits that pay off">
               <ul className="list-disc space-y-1.5 pl-5 marker:text-[#CB2039]">
                 <li>Point directions <em>at</em> subjects, not the other way round.</li>
-                <li>Keep brand and direction cards upstream — one arrow into a direction feeds everything downstream of it.</li>
+                <li>Keep brand and direction cards upstream: one arrow into a direction feeds everything downstream of it.</li>
                 <li>Untick rather than delete when you want to test without something.</li>
                 <li>Group before exporting a layout. Leave cards loose when you want separate files.</li>
               </ul>

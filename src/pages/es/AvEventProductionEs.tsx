@@ -25,7 +25,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "Cobertura en vivo multicámara y transmisión",  desc: "Cobertura de cinco cámaras en vivo a pantalla",      icon: Video },
     { title: "Gráficos de marca y visibilidad de patrocinadores", desc: "Branding en pantalla y paquetes de patrocinio", icon: Sparkles },
     { title: "Experiencias interactivas y sistemas de fotos", desc: "Sistema de fotos para asistentes + interacción",    icon: Users },
-    { title: "Aún no estoy seguro — ayúdame a definirlo",    desc: "Te recomendamos el paquete adecuado",                icon: PartyPopper },
+    { title: "Aún no estoy seguro. Ayúdame a definirlo",    desc: "Te recomendamos el paquete adecuado",                icon: PartyPopper },
   ],
 
   timeframeLabel: "¿Cuándo es el evento?",

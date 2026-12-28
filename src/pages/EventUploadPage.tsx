@@ -306,7 +306,7 @@ function DoneStage({ event }: { event: LVEvent }) {
           {confirmation_message ??
             (auto_approve
               ? "Your photo may appear on the big screen shortly. Enjoy the show!"
-              : "Our team will review it quickly. Watch the big screen — your moment may appear soon!"
+              : "Our team will review it quickly. Watch the big screen. Your moment may appear soon!"
             )
           }
         </p>

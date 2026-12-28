@@ -35,10 +35,10 @@ export default function CcsProjectDetail() {
         ) : (
           <>
             <header className="mb-6">
-              <p className="text-xs font-semibold uppercase tracking-wide text-primary">{project.client?.company_name ?? "—"}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">{project.client?.company_name ?? "-"}</p>
               <h1 className="mt-1 text-2xl font-semibold text-foreground">{project.project_name}</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                {project.project_number || "No number"} · {project.project_type || "—"} · Phase: {PROJECT_PHASE_LABEL[project.current_phase]}
+                {project.project_number || "No number"} · {project.project_type || "-"} · Phase: {PROJECT_PHASE_LABEL[project.current_phase]}
               </p>
               {project.description && <p className="mt-3 max-w-2xl text-sm text-muted-foreground">{project.description}</p>}
             </header>
@@ -46,12 +46,12 @@ export default function CcsProjectDetail() {
             <div className="grid gap-4 md:grid-cols-2">
               <section className="rounded-xl border border-border bg-card p-4">
                 <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground"><Users size={16} /> Participants & timeline</h2>
-                <Row label="Primary contact" value={project.primary_client_contact || "—"} />
-                <Row label="Final approver" value={project.final_client_approver || "—"} />
-                <Row label="Cost authorizer" value={project.cost_authorizer || "—"} />
-                <Row label="Additional reviewers" value={(project.additional_reviewers ?? []).join(", ") || "—"} />
-                <Row label="Start date" value={project.start_date ? format(new Date(project.start_date), "MMM d, yyyy") : "—"} />
-                <Row label="Est. completion" value={project.estimated_completion_date ? format(new Date(project.estimated_completion_date), "MMM d, yyyy") : "—"} />
+                <Row label="Primary contact" value={project.primary_client_contact || "-"} />
+                <Row label="Final approver" value={project.final_client_approver || "-"} />
+                <Row label="Cost authorizer" value={project.cost_authorizer || "-"} />
+                <Row label="Additional reviewers" value={(project.additional_reviewers ?? []).join(", ") || "-"} />
+                <Row label="Start date" value={project.start_date ? format(new Date(project.start_date), "MMM d, yyyy") : "-"} />
+                <Row label="Est. completion" value={project.estimated_completion_date ? format(new Date(project.estimated_completion_date), "MMM d, yyyy") : "-"} />
                 <Row label="Status" value={project.status} />
               </section>
 
@@ -63,7 +63,7 @@ export default function CcsProjectDetail() {
                 <Row label="Strategic consultation rate" value={money(project.strategic_consultation_rate)} />
                 <Row label="Reopened phase fee" value={feeLabel(project.reopened_phase_fee_type, project.reopened_phase_fee_value)} />
                 <Row label="Concept restart fee" value={feeLabel(project.concept_restart_fee_type, project.concept_restart_fee_value)} />
-                <Row label="Rush fee" value={project.rush_fee_percentage != null ? `${project.rush_fee_percentage}%` : "—"} />
+                <Row label="Rush fee" value={project.rush_fee_percentage != null ? `${project.rush_fee_percentage}%` : "-"} />
               </section>
             </div>
 
@@ -86,7 +86,7 @@ export default function CcsProjectDetail() {
                 {linkedProject.description && <p className="mt-1.5 text-sm text-muted-foreground">{linkedProject.description}</p>}
                 <p className="mt-2 text-xs text-muted-foreground">
                   {linkedProject.context_complete
-                    ? "AI marketing context is set — the project's strategy and nature are on file."
+                    ? "AI marketing context is set. The project's strategy and nature are on file."
                     : "This project has no completed marketing context yet."}
                 </p>
               </section>

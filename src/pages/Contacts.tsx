@@ -343,7 +343,7 @@ export default function Contacts() {
   // ── Render ──────────────────────────────────────────────────────────────
   return (
     <AppShell>
-      <Header title="Contacts" subtitle="Your CRM — contacts, follow-ups, and pipeline in one place." />
+      <Header title="Contacts" subtitle="Your CRM: contacts, follow-ups, and pipeline in one place." />
 
       <div className="p-3 sm:p-6 pb-16">
         <div className="mb-4 flex justify-end">
@@ -458,7 +458,7 @@ export default function Contacts() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                   <StatCard label="Total contacts" value={String(contacts.length)} sub="In this workspace" />
                   <StatCard label="In pipeline" value={String(inPipeline.length)} sub={`${contacts.length - inPipeline.length} not staged`} />
-                  <StatCard label="Pipeline value" value={pipelineValue > 0 ? fmtMoney(pipelineValue) : "—"} sub="Sum of deal values" />
+                  <StatCard label="Pipeline value" value={pipelineValue > 0 ? fmtMoney(pipelineValue) : "-"} sub="Sum of deal values" />
                   <StatCard
                     label="Overdue follow-ups"
                     value={String(overdueCount)}
@@ -559,7 +559,7 @@ export default function Contacts() {
                     ) : filtered.length === 0 ? (
                       <div className="p-10 text-center text-sm text-muted-foreground">
                         {contacts.length === 0
-                          ? "No contacts yet — add one or import a CSV to get started."
+                          ? "No contacts yet. Add one or import a CSV to get started."
                           : "No contacts match your filters."}
                       </div>
                     ) : (
@@ -614,7 +614,7 @@ export default function Contacts() {
                                 >
                                   {activityAt(c)
                                     ? formatDistanceToNow(new Date(activityAt(c) as string), { addSuffix: true })
-                                    : "—"}
+                                    : "-"}
                                 </span>
                               </div>
 
@@ -626,7 +626,7 @@ export default function Contacts() {
                                     {stage.label}
                                   </span>
                                 ) : (
-                                  <span className="text-[10px] text-muted-foreground/40">—</span>
+                                  <span className="text-[10px] text-muted-foreground/40">-</span>
                                 )}
                               </div>
 
@@ -643,7 +643,7 @@ export default function Contacts() {
                                 {(c.tags ?? []).length > 2 && (
                                   <span className="text-[9px] text-muted-foreground">+{(c.tags ?? []).length - 2}</span>
                                 )}
-                                {(c.tags ?? []).length === 0 && <span className="text-[10px] text-muted-foreground/40">—</span>}
+                                {(c.tags ?? []).length === 0 && <span className="text-[10px] text-muted-foreground/40">-</span>}
                               </div>
 
                               {/* Last contacted */}
@@ -666,7 +666,7 @@ export default function Contacts() {
                                     {format(new Date(c.next_followup_at), "MMM d")}
                                   </span>
                                 ) : (
-                                  <span className="text-[10px] text-muted-foreground/40">—</span>
+                                  <span className="text-[10px] text-muted-foreground/40">-</span>
                                 )}
                               </div>
 
@@ -675,7 +675,7 @@ export default function Contacts() {
                                 {c.deal_value != null && c.deal_value > 0 ? (
                                   <span className="text-[10px] font-semibold text-emerald-600">{fmtMoney(c.deal_value)}</span>
                                 ) : (
-                                  <span className="text-[10px] text-muted-foreground/40">—</span>
+                                  <span className="text-[10px] text-muted-foreground/40">-</span>
                                 )}
                               </div>
 
@@ -825,7 +825,7 @@ export default function Contacts() {
             <div className="max-w-3xl space-y-6">
               <FollowUpSection
                 title="Overdue"
-                emptyText="Nothing overdue — great job staying on top of it."
+                emptyText="Nothing overdue. Great job staying on top of it."
                 contacts={followUps.overdue}
                 accent
                 tagColorMap={tagColorMap}
@@ -973,7 +973,7 @@ function FollowUpSection({
                     size="sm"
                     className="h-7 text-xs gap-1 shrink-0"
                     onClick={(e) => onDone(c, e)}
-                    title="Mark done — sets last contacted to now and clears the follow-up"
+                    title="Mark done: sets last contacted to now and clears the follow-up"
                   >
                     <CheckCircle2 size={12} /> Done
                   </Button>

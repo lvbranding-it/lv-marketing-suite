@@ -24,7 +24,7 @@ const config: ServiceLeadWizardConfig = {
     { title: "E-commerce / online payments",   desc: "Sell products or take payments online",                     icon: ShoppingCart },
     { title: "Booking & scheduling",           desc: "Reservations, appointments, and calendars",                 icon: CalendarCheck },
     { title: "Integrations & automation",      desc: "Connect your existing tools and automate busywork",         icon: Wrench },
-    { title: "Not sure yet — help me scope it", desc: "We'll recommend the right solution",                       icon: PartyPopper },
+    { title: "Not sure yet. Help me scope it", desc: "We'll recommend the right solution",                       icon: PartyPopper },
   ],
 
   industries: [
@@ -43,7 +43,7 @@ const config: ServiceLeadWizardConfig = {
   dateHint: "Target launch date, if you have one",
 
   venueLabel: "Do you have a current website?",
-  venuePlaceholder: "yourcompany.com — or leave blank if starting fresh",
+  venuePlaceholder: "yourcompany.com, or leave blank if starting fresh",
 
   sizeLabel: "Company size",
   sizeOptions: ["Just me", "2–10", "11–50", "51–200", "200+"],

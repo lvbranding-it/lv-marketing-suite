@@ -294,7 +294,7 @@ export default function ClientUpload() {
                 </div>
               </div>
               <p className="text-xs leading-relaxed" style={{ color: "rgba(255,255,255,0.55)" }}>
-                Help us make you look good! Since we're printing on a large scale, we can only use high-quality formats. Low-res files won't make the final cut — please send the best version you have!
+                Help us make you look good! Since we're printing on a large scale, we can only use high-quality formats. Low-res files won't make the final cut, so please send the best version you have!
               </p>
               <p className="text-xs font-semibold" style={{ color: "rgba(203,32,57,0.9)" }}>Thank you for your support!</p>
             </div>

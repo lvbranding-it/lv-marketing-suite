@@ -126,8 +126,8 @@ export default function CommandPanel({
           {command.ugcMode && command.ugcMode !== "either" && (
             <p className="pt-1 text-[11px] leading-4 text-muted-foreground">
               {command.ugcMode === "creator"
-                ? "Creator UGC — content from a real person. This shapes what you supply and will not invent it."
-                : "Synthetic UGC — generated content, disclosed as AI-made and never presented as a real customer."}
+                ? "Creator UGC: content from a real person. This shapes what you supply and will not invent it."
+                : "Synthetic UGC: generated content, disclosed as AI-made and never presented as a real customer."}
             </p>
           )}
         </DialogHeader>

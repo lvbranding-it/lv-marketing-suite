@@ -167,7 +167,7 @@ serve(async (req) => {
   }
 
   if (!SENDGRID_API_KEY) {
-    console.error("SENDGRID_API_KEY not set — skipping notification email");
+    console.error("SENDGRID_API_KEY not set, skipping notification email");
     return json({ ok: true, skipped: true });
   }
 

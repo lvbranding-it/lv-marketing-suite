@@ -95,7 +95,7 @@ export default function PhotoSessionDetail() {
         currentRound: session.current_round ?? 1,
         maxRounds: session.max_rounds ?? 1,
       });
-      toast({ description: `Round ${result.nextRound} started — the client can revisit their share link to narrow down further.` });
+      toast({ description: `Round ${result.nextRound} started. The client can revisit their share link to narrow down further.` });
     } catch {
       toast({ description: "Failed to start the next round.", variant: "destructive" });
     }

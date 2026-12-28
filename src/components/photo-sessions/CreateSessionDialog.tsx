@@ -159,7 +159,7 @@ export default function CreateSessionDialog({ open, onClose }: CreateSessionDial
           {/* ── Client details ── */}
           <div className="space-y-1.5">
             <Label htmlFor="name">Session Name <span className="text-destructive">*</span></Label>
-            <Input id="name" placeholder="e.g. Smith Wedding — June 2026" {...register("name")} />
+            <Input id="name" placeholder="e.g. Smith Wedding, June 2026" {...register("name")} />
             {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
           </div>
 
@@ -239,7 +239,7 @@ export default function CreateSessionDialog({ open, onClose }: CreateSessionDial
             >
               <option value="none">No invoice</option>
               <option value="session">Session fee (auto-created via Wave)</option>
-              <option value="manual">Manual — I'll handle it in Wave</option>
+              <option value="manual">Manual (I'll handle it in Wave)</option>
             </select>
           </div>
 

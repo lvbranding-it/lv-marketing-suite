@@ -15,7 +15,7 @@ import { WorkspaceImage } from "@/components/workspace/WorkspaceImage";
  * exactly the schema people type into — a test on a hand-made schema would
  * pass while the real one behaved differently.
  */
-export function workspaceExtensions(placeholder = "Start writing, or paste anything — formatting comes with it.") {
+export function workspaceExtensions(placeholder = "Start writing, or paste anything. Formatting comes with it.") {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
