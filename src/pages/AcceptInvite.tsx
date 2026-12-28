@@ -266,7 +266,8 @@ export default function AcceptInvite() {
                   id="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  readOnly
+                  title="The invitation is for this email"
                   className="pl-8"
                   placeholder="you@company.com"
                   required

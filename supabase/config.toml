@@ -444,6 +444,11 @@ verify_jwt = false
 [functions.finalize-session]
 verify_jwt = false
 
+# Opened from an invitation email, before there is an account. The function checks
+# the invitation itself. Listed so a deploy keeps its production setting.
+[functions.accept-invitation]
+verify_jwt = false
+
 # These check the signed-in user and their team themselves. Listed so a deploy
 # keeps the setting they have in production.
 [functions.apollo-proxy]

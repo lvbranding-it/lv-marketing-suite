@@ -269,6 +269,10 @@ serve(async (req) => {
   // Body: { token, email, password, full_name }
   const bodyRaw = body as { token?: string; user_id?: string; email?: string; password?: string; full_name?: string };
   if (bodyRaw.email && bodyRaw.password && !user_id) {
+    if (bodyRaw.email.trim().toLowerCase() !== invitation.invited_email.toLowerCase()) {
+      return json({ error: "This invitation was sent to a different email address" }, 403);
+    }
+
     // Create confirmed user via Admin API — bypasses email confirmation entirely
     const { data: newUser, error: createErr } = await db.auth.admin.createUser({
       email:            bodyRaw.email,
