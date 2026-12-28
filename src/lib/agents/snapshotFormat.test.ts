@@ -36,7 +36,7 @@ describe("labels and single values", () => {
     expect(scalarText(true)).toBe("Yes");
     expect(scalarText(false)).toBe("No");
     expect(scalarText(85)).toBe("85");
-    expect(scalarText(null)).toBe("—");
+    expect(scalarText(null)).toBe("-");
   });
 
   it("joins a list of words into one line", () => {
@@ -101,7 +101,7 @@ describe("a list of items in an export", () => {
   it("gives a column to a field only some items have", () => {
     const table = objectListToMarkdown([{ name: "A", price: 1 }, { name: "B", note: "late" }]);
     expect(table.split("\n")[0]).toBe("| Name | Price | Note |");
-    expect(table).toContain("| B | — | late |");
+    expect(table).toContain("| B | - | late |");
   });
 
   it("stops a cell from opening a new column or a new line", () => {
@@ -111,19 +111,19 @@ describe("a list of items in an export", () => {
 
   it("lists items that are too wide for a table, title in bold", () => {
     const wide = [{ name: "Wide", a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 }];
-    expect(objectListToMarkdown(wide)).toBe("- **Wide** — A: 1; B: 2; C: 3; D: 4; E: 5; F: 6");
+    expect(objectListToMarkdown(wide)).toBe("- **Wide**. A: 1; B: 2; C: 3; D: 4; E: 5; F: 6");
   });
 
   it("lists items that hold nested items, without JSON", () => {
     const nested = [{ name: "Studio", hours: { weekdays: "9–6", weekends: "Closed" } }];
     const markdown = objectListToMarkdown(nested);
-    expect(markdown).toBe("- **Studio** — Hours: (Weekdays: 9–6, Weekends: Closed)");
+    expect(markdown).toBe("- **Studio**. Hours: (Weekdays: 9–6, Weekends: Closed)");
     expect(markdown).not.toMatch(/[{}"]/);
   });
 
   it("writes one plain line per item for the text export", () => {
     expect(objectListToText([removedProspect], "  ")).toEqual([
-      "  • Clínica Ejemplo — Reason: Operates in Mexico, not Colombia, Flagged by: Client review, Replaced by: Clínica Sustituta",
+      "  • Clínica Ejemplo. Reason: Operates in Mexico, not Colombia, Flagged by: Client review, Replaced by: Clínica Sustituta",
     ]);
   });
 });

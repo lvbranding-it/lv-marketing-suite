@@ -60,7 +60,7 @@ function ItemCards({ items, depth }: { items: SnapshotRecord[]; depth: number })
 
 function renderValue(value: unknown, depth = 0): React.ReactElement {
   if (value === null || value === undefined) {
-    return <span className="text-gray-400 italic text-xs">—</span>;
+    return <span className="text-gray-400 italic text-xs">-</span>;
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
@@ -75,7 +75,7 @@ function renderValue(value: unknown, depth = 0): React.ReactElement {
       } catch { /* not valid JSON — fall through to string rendering */ }
     }
     const clean = cleanText(trimmed);
-    return <span className="text-gray-700 text-sm leading-relaxed [overflow-wrap:anywhere]">{clean || <span className="text-gray-400 italic">—</span>}</span>;
+    return <span className="text-gray-700 text-sm leading-relaxed [overflow-wrap:anywhere]">{clean || <span className="text-gray-400 italic">-</span>}</span>;
   }
   if (typeof value === "number" || typeof value === "boolean") {
     return <span className="text-rose-600 font-mono text-xs">{String(value)}</span>;
@@ -145,7 +145,7 @@ function snapshotToMarkdown(snapshot: Record<string, unknown>): string {
         lines.push(`${"#".repeat(Math.min(depth + 2, 3))} ${label(key)}`, "");
         walk(value as Record<string, unknown>, depth + 1);
       } else {
-        lines.push(`**${label(key)}:** ${value ?? "—"}`, "");
+        lines.push(`**${label(key)}:** ${value ?? "-"}`, "");
       }
     }
   }
@@ -168,7 +168,7 @@ function snapshotToText(snapshot: Record<string, unknown>): string {
         lines.push(`${pad}${label}:`);
         walk(v as Record<string, unknown>, indent + 1);
       } else {
-        lines.push(`${pad}${label}: ${v ?? "—"}`);
+        lines.push(`${pad}${label}: ${v ?? "-"}`);
       }
       if (indent === 0) lines.push("");
     }
@@ -299,7 +299,7 @@ export default function AgentBrandSnapshot({ snapshot, projectId }: Props) {
 
   const handleExportPdf = () => {
     if (!snapshot) return;
-    if (printAsPdf(snapshotDocument())) toast({ description: "Opening the print dialog — choose “Save as PDF”." });
+    if (printAsPdf(snapshotDocument())) toast({ description: "Opening the print dialog. Choose “Save as PDF”." });
     else toast({ description: "Failed to generate PDF", variant: "destructive" });
   };
 

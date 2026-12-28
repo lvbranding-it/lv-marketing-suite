@@ -31,7 +31,7 @@ function Tile({ tile, timezone, labels, canManage, onEdit }: { tile: GridTile; t
           : <video src={`${tile.videoUrl}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover" onError={() => setBroken(true)} />}
       {Format && <Format aria-hidden className="absolute right-1.5 top-1.5 h-4 w-4 text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.7)]" />}
       {!live && labels && (
-        <span className={cn("absolute inset-x-0 bottom-0 flex items-center gap-1 truncate px-1.5 py-1 text-[10px] font-medium text-white group-hover:hidden group-focus-visible:hidden sm:text-[11px]", tile.kind === "planned" ? "bg-primary/90" : "bg-slate-700/90")}>
+        <span className={cn("absolute inset-x-0 bottom-0 flex items-center gap-1 truncate px-1.5 py-1 text-[10px] font-semibold group-hover:hidden group-focus-visible:hidden sm:text-[11px]", tile.kind === "planned" ? "bg-green-500 text-green-950" : "bg-slate-700/90 text-white")}>
           {tile.kind === "planned" && <CalendarClock aria-hidden className="h-3 w-3 shrink-0" />}<span className="truncate">{status}</span>
         </span>
       )}

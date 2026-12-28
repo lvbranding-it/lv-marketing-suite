@@ -5,6 +5,7 @@ import { estimateCost, readCreativeCanvasConfig, requiredCapability, routeProvid
 import { createProvider } from "../_shared/creative-canvas/providers.ts";
 import { FRAME_PLAN_SYSTEM, framePlanPrompt, parseFramePlan, readFramePlanRequest, type FramePlanInput } from "../_shared/creative-canvas/frame-plan.ts";
 import type { CreativeRequest } from "../_shared/creative-canvas/types.ts";
+import { withoutEmDashes } from "../_shared/em-dash.ts";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -106,7 +107,7 @@ serve(async (req) => {
       generationId = generation.id;
       const provider = createProvider(providerConfig.id, providerConfig, (key) => Deno.env.get(key));
       const result = await provider.generateText({ system: FRAME_PLAN_SYSTEM, prompt, images: request.images, signal: AbortSignal.timeout(config.timeoutMs) });
-      const plan = parseFramePlan(result.outputText ?? "", input);
+      const plan = parseFramePlan(withoutEmDashes(result.outputText ?? ""), input);
       const cost = estimateCost(result.provider, "visual_critique", result.inputTokens, result.outputTokens);
       await db.from("ai_generations").update({
         status: "completed", output_text: JSON.stringify(plan), input_tokens: result.inputTokens ?? null, output_tokens: result.outputTokens ?? null,
@@ -224,6 +225,7 @@ serve(async (req) => {
           ? await provider.editImage!({ prompt: promptForModel, referenceDataUrls, aspect: body.aspect, signal: controller.signal })
         : await provider.generateText({ system: prepared.systemInstructions, prompt: sentPrompt, images: visionImages, signal: controller.signal });
     } finally { clearTimeout(timeout); }
+    if (result.outputText) result.outputText = withoutEmDashes(result.outputText);
     const cost = estimateCost(result.provider, body.operation, result.inputTokens, result.outputTokens);
     let outputAsset: any = null;
     let outputSignedUrl: string | null = null;

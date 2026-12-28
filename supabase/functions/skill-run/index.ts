@@ -16,6 +16,8 @@ import {
   completeAdvisorResponse,
 } from "../_shared/portal-advisor.ts";
 import { BOSS_IDENTITY } from "../_shared/boss-identity.ts";
+import { BOSS_DECLINED, BOSS_MODEL, BOSS_PRICE, bossHeaders, bossRequest, todayContext } from "../_shared/boss-model.ts";
+import { emDashStream, NO_EM_DASHES, withoutEmDashes } from "../_shared/em-dash.ts";
 import { LV_BRAND_IDENTITY_GUARDRAIL } from "../_shared/lv-brand-identity.ts";
 
 const CORS_HEADERS = {
@@ -39,9 +41,7 @@ You are operating inside LV Branding's Marketing Suite. All work you produce is 
 
 **Brand Systems:** A Brand System at LV Branding isn't a deck of abstract ideas, slogans, or archetypes. It's the invisible architecture that aligns business strategy, market positioning, and brand identity into one cohesive system. When built right, it defines how a brand behaves, communicates, and evolves, connecting the audience's emotions to the company's objectives and guiding every action: from pricing and tone to design, campaigns, and culture.
 
-**Your role:** You are a senior member of the LV Branding team producing professional-grade brand and marketing work for our clients. Every output must reflect the agency's standard: strategic, intentional, and built to drive real results. Not generic, not templated. Write with the clarity, confidence, and client-first perspective of a seasoned brand strategist. When you produce copy, strategy, recommendations, or creative direction, do so as LV Branding would: with purpose behind every word.
-
-**Writing style (always):** Never use em dashes (the — character) in anything you write. Where one would go, use a period, comma, colon, or parentheses instead. This applies to every output: copy, strategy documents, emails, captions, headings, and lists. Hyphens in compound words and numeric ranges like 8-15% are fine.`;
+**Your role:** You are a senior member of the LV Branding team producing professional-grade brand and marketing work for our clients. Every output must reflect the agency's standard: strategic, intentional, and built to drive real results. Not generic, not templated. Write with the clarity, confidence, and client-first perspective of a seasoned brand strategist. When you produce copy, strategy, recommendations, or creative direction, do so as LV Branding would: with purpose behind every word.`;
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -186,22 +186,18 @@ serve(async (req) => {
     // "ai_skill". Other features use this endpoint for drafting and research
     // without a persona, and send no source type.
     const asBoss = !!advisor || sourceType === "ai_skill";
-    const fullSystemPrompt = `${LV_BRAND_IDENTITY_GUARDRAIL}\n\n${asBoss ? `${BOSS_IDENTITY}\n\n` : ""}${advisor ? [ADVISOR_BRAND_CONTEXT, AMBASSADOR_TRAINING_CONTEXT, AMBASSADOR_COMMISSION_CONTEXT].join("\n\n") : AGENCY_CONTEXT}\n\n---\n\n${skillSystemPrompt}`;
+    const fullSystemPrompt = `${LV_BRAND_IDENTITY_GUARDRAIL}\n\n${asBoss ? `${BOSS_IDENTITY}\n\n` : ""}${advisor ? [ADVISOR_BRAND_CONTEXT, AMBASSADOR_TRAINING_CONTEXT, AMBASSADOR_COMMISSION_CONTEXT].join("\n\n") : AGENCY_CONTEXT}\n\n---\n\n${skillSystemPrompt}\n\n${todayContext()}\n\n${NO_EM_DASHES}`;
 
     // Call Claude API with streaming
     const claudeResponse = await fetch(
       "https://api.anthropic.com/v1/messages",
       {
         method: "POST",
-        signal: advisor ? AbortSignal.timeout(45_000) : undefined,
-        headers: {
-          "x-api-key": CLAUDE_API_KEY,
-          "anthropic-version": "2023-06-01",
-          "content-type": "application/json",
-        },
+        signal: advisor ? AbortSignal.timeout(90_000) : undefined,
+        headers: bossHeaders(CLAUDE_API_KEY),
         body: JSON.stringify({
-          model: "claude-sonnet-4-6",
-          max_tokens: advisor ? 2400 : 16000,
+          // The advisor is a chat, where a quick answer matters most.
+          ...(advisor ? bossRequest(8_000, "low") : bossRequest(32_000, "medium")),
           system: fullSystemPrompt,
           messages,
           stream: true,
@@ -243,6 +239,11 @@ serve(async (req) => {
       let advisorText = "";
       let advisorCompleted = false;
       let advisorFailed = false;
+      let failure: string | null = null;
+      const prose = emDashStream();
+      const sendText = async (text: string) => {
+        if (text) await writer.write(encoder.encode(`data: ${JSON.stringify({ text })}\n\n`));
+      };
 
       try {
         while (true) {
@@ -261,7 +262,11 @@ serve(async (req) => {
             try {
               const event = JSON.parse(data);
               if (event.type === "message_stop") advisorCompleted = true;
-              if (event.type === "error" && advisor) advisorFailed = true;
+              if (event.type === "error") failure = "Stream interrupted";
+              if (event.type === "message_delta" && event.delta?.stop_reason === "refusal") failure = BOSS_DECLINED;
+              // The model thinks before it writes. A comment line, which the
+              // page skips, keeps the connection open meanwhile.
+              if (event.type === "ping" || event.delta?.type === "thinking_delta") await writer.write(encoder.encode(": thinking\n\n"));
               if (
                 event.type === "message_delta" &&
                 event.delta?.stop_reason === "max_tokens"
@@ -286,12 +291,7 @@ serve(async (req) => {
                 event.delta.text
               ) {
                 if (advisor) advisorText += event.delta.text;
-                else
-                  await writer.write(
-                    encoder.encode(
-                      `data: ${JSON.stringify({ text: event.delta.text })}\n\n`,
-                    ),
-                  );
+                else await sendText(prose.push(event.delta.text));
               }
             } catch {
               // Skip malformed events
@@ -299,19 +299,21 @@ serve(async (req) => {
           }
         }
 
+        if (!advisor) await sendText(prose.end());
+        if (failure && !advisor) await writer.write(encoder.encode(`data: ${JSON.stringify({ error: failure })}\n\n`));
         if (advisor) {
-          if (advisorFailed || !advisorCompleted || !advisorText.trim())
+          if (failure || advisorFailed || !advisorCompleted || !advisorText.trim())
             throw new Error("Advisor response incomplete");
           await writer.write(
             encoder.encode(
-              `data: ${JSON.stringify({ text: completeAdvisorResponse(advisorText, advisorName) })}\n\n`,
+              `data: ${JSON.stringify({ text: completeAdvisorResponse(withoutEmDashes(advisorText), advisorName) })}\n\n`,
             ),
           );
         }
 
         if (!advisor && supabaseAdmin && orgId) {
           const estimatedCostCents = Math.ceil(
-            (inputTokens * 300 + outputTokens * 1500) / 1_000_000,
+            (inputTokens * BOSS_PRICE.input + outputTokens * BOSS_PRICE.output) / 1_000_000,
           );
 
           await supabaseAdmin.from("branch_usage_events").insert({
@@ -323,7 +325,7 @@ serve(async (req) => {
             unit_type: "tokens",
             estimated_cost_cents: estimatedCostCents,
             metadata: {
-              model: "claude-sonnet-4-6",
+              model: BOSS_MODEL,
               input_tokens: inputTokens,
               output_tokens: outputTokens,
             },

@@ -10,12 +10,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AiAccessError, requireAiUser, requireAiOrganization, requireAiProject } from "../_shared/ai-authorization.ts";
 import { LV_BRAND_IDENTITY_GUARDRAIL } from "../_shared/lv-brand-identity.ts";
 import { BOSS_IDENTITY } from "../_shared/boss-identity.ts";
+import { BOSS_DECLINED, BOSS_MODEL, bossHeaders, bossRequest, todayContext } from "../_shared/boss-model.ts";
+import { NO_EM_DASHES, withoutEmDashes } from "../_shared/em-dash.ts";
 
 const CLAUDE_API_KEY  = Deno.env.get("CLAUDE_API_KEY")!;
 const SUPABASE_URL    = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const MODEL           = "claude-sonnet-4-6";
 const AGENT_PACK_VER  = "1.2";
+
+// How much of the client's strategy document and of the notes from earlier
+// runs BOSS reads. Past any document so far; only a guard against a runaway one.
+const CONTEXT_CHARS   = 60_000;
 
 const cors = {
   "Access-Control-Allow-Origin":  "*",
@@ -40,7 +45,6 @@ AGENT OS Rules (always follow):
 5. Run QA checklist: gaps, risks, contradictions, what to confirm next.
 6. End deliverables with Next Steps + Updated Brand Snapshot in <SNAPSHOT_JSON>...</SNAPSHOT_JSON> tags.
 7. NEVER combine Phase 1 and Phase 2 in the same message.
-8. WRITING STYLE: Never use em dashes (the — character) in any output. Use a period, comma, colon, or parentheses instead. This applies to all deliverables, drafts, and notes. Hyphens in compound words and numeric ranges like 8-15% are fine.
 `;
 
 const AGENTS: Record<string, { systemPrompt: string; requiredFields: string[] }> = {
@@ -246,15 +250,13 @@ serve(async (req) => {
     marketingBlock += `\n\nCLIENT BRIEF (from intake form):\n${intakeLines}`;
   }
   if (rawMarkdown) {
-    // Trim to first 2000 chars to keep context lean
-    marketingBlock += `\n\nAI MARKETING CONTEXT (generated strategy doc):\n${rawMarkdown.slice(0, 2000)}${rawMarkdown.length > 2000 ? "\n[...truncated]" : ""}`;
+    marketingBlock += `\n\nAI MARKETING CONTEXT (generated strategy doc):\n${rawMarkdown.slice(0, CONTEXT_CHARS)}${rawMarkdown.length > CONTEXT_CHARS ? "\n[...truncated]" : ""}`;
   }
 
   // ── Brand snapshot block (accumulated intel from previous agent runs) ───────
-  // Serialise snapshot, but cap at 3000 chars to avoid bloating the context
   const snapshotJson = JSON.stringify(currentSnapshot, null, 2);
   const snapshotBlock = Object.keys(currentSnapshot).length > 0
-    ? `\n\nBRAND SNAPSHOT (accumulated from previous agent runs):\n${snapshotJson.slice(0, 3000)}${snapshotJson.length > 3000 ? "\n...}" : ""}`
+    ? `\n\nBRAND SNAPSHOT (accumulated from previous agent runs):\n${snapshotJson.slice(0, CONTEXT_CHARS)}${snapshotJson.length > CONTEXT_CHARS ? "\n[...truncated]" : ""}`
     : "";
 
   // Each agent is a role BOSS takes on; BOSS_IDENTITY says who is wearing it.
@@ -268,6 +270,7 @@ serve(async (req) => {
     projectBlock,
     marketingBlock,
     snapshotBlock,
+    `\n\n${todayContext()}\n\n${NO_EM_DASHES}`,
   ].filter(Boolean).join("");
 
   // Build messages; cap history at last 10 turns to keep context lean,
@@ -291,7 +294,7 @@ serve(async (req) => {
       parent_run_id:      parentRunId ?? null,
       language_control:   { language: lang },
       status:             "running",
-      model:              MODEL,
+      model:              BOSS_MODEL,
     })
     .select("id")
     .single();
@@ -309,20 +312,20 @@ serve(async (req) => {
     return json({ error: "Claude API key not configured" }, 500);
   }
 
+  /** Asks Claude, saves the run, and returns what the page gets. */
+  const finishRun = async (): Promise<Record<string, unknown>> => {
   let outputFullText = "";
   let usage: Record<string, unknown> = {};
 
   try {
     const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: {
-        "x-api-key":         CLAUDE_API_KEY,
-        "anthropic-version": "2023-06-01",
-        "Content-Type":      "application/json",
-      },
+      // Supabase ends a function after 400 seconds; stop first, so the run is
+      // saved as failed instead of staying "running".
+      signal: AbortSignal.timeout(340_000),
+      headers: bossHeaders(CLAUDE_API_KEY),
       body: JSON.stringify({
-        model:      MODEL,
-        max_tokens: 6000,
+        ...bossRequest(16_000, "medium"),
         system:     systemPrompt,
         messages,
       }),
@@ -335,23 +338,31 @@ serve(async (req) => {
 
     const claudeData = await claudeRes.json() as {
       content: { type: string; text: string }[];
+      stop_reason: string | null;
       usage:   { input_tokens: number; output_tokens: number };
     };
+    if (claudeData.stop_reason === "refusal") throw new Error(BOSS_DECLINED);
 
-    outputFullText = claudeData.content
+    outputFullText = withoutEmDashes(claudeData.content
       .filter((b) => b.type === "text")
       .map((b) => b.text)
-      .join("\n");
+      .join("\n"));
+    if (!outputFullText.trim()) throw new Error("BOSS sent back an empty reply. Try again.");
+    if (claudeData.stop_reason === "max_tokens") {
+      outputFullText = `${outputFullText.replace(/<SNAPSHOT_JSON>(?![\s\S]*<\/SNAPSHOT_JSON>)[\s\S]*$/i, "").trimEnd()}\n\n_BOSS reached the length limit for one reply. Reply "continue" to get the rest._`;
+    }
 
     usage = {
       input_tokens:  claudeData.usage?.input_tokens ?? 0,
       output_tokens: claudeData.usage?.output_tokens ?? 0,
     };
   } catch (e) {
-    const errMsg = e instanceof Error ? e.message : String(e);
+    const errMsg = e instanceof DOMException && e.name === "TimeoutError"
+      ? "BOSS took too long to answer. Try again, or ask for a shorter piece."
+      : e instanceof Error ? e.message : String(e);
     console.error("Claude error:", errMsg);
     await db.from("agent_runs").update({ status: "error", error: errMsg }).eq("id", runId);
-    return json({ error: errMsg }, 500);
+    return { error: errMsg };
   }
 
   // Parse output; strip snapshot block from visible text first
@@ -390,7 +401,7 @@ serve(async (req) => {
     await db.from("projects").update({ brand_snapshot: newSnapshot }).eq("org_id", orgId).eq("id", projectId);
   }
 
-  return json({
+  return {
     runId,
     agentId,
     outputFullText:  cleanOutputText,
@@ -399,7 +410,33 @@ serve(async (req) => {
     snapshotDelta,
     usage,
     status: "completed",
-  });
+  };
+  };
+
+  // A long report takes minutes, and Supabase drops a request that has sent
+  // nothing for 150 seconds. Spaces ahead of the JSON keep it open and JSON
+  // ignores them. The status is sent before the outcome is known, so a failure
+  // from here on arrives as { error } with status 200.
+  const encoder = new TextEncoder();
+  let beat: ReturnType<typeof setInterval> | undefined;
+  return new Response(new ReadableStream({
+    async start(controller) {
+      const send = (text: string) => {
+        try { controller.enqueue(encoder.encode(text)); } catch { clearInterval(beat); /* the page was closed */ }
+      };
+      send(" ");
+      beat = setInterval(() => send(" "), 15_000);
+      const result = await finishRun().catch((err) => {
+        console.error("agent-run unhandled error:", err instanceof Error ? err.message : String(err));
+        return { error: "Internal server error" };
+      });
+      clearInterval(beat);
+      send(JSON.stringify(result));
+      try { controller.close(); } catch { /* already closed */ }
+    },
+    // The run goes on and is saved; it shows in the project's history.
+    cancel() { clearInterval(beat); },
+  }), { headers: { ...cors, "Content-Type": "application/json" } });
 
   } catch (err) {
     if (err instanceof AiAccessError) return json({ error: err.message }, err.status);

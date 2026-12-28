@@ -11,3 +11,11 @@ The authoritative server-side rule lives in `supabase/functions/_shared/lv-brand
 The official LV Branding circular mark and “LV BRANDING / Strategy first. Always.” lockups are the visual source of truth. Models must not replace or reinterpret them as Louis Vuitton monograms, motifs, products, fashion styling, or implied affiliation.
 
 After changing this guardrail, redeploy all three Edge Functions. A frontend deployment does not publish server-side prompt changes.
+
+## BOSS's model and date
+
+`supabase/functions/_shared/boss-model.ts` names the Claude model behind BOSS and builds the note that tells it today's date. `agent-run` and `skill-run` both use it. After changing it, deploy those two.
+
+## No em dashes
+
+`supabase/functions/_shared/em-dash.ts` holds the rule BOSS is given and replaces any em dash that still appears in its replies with a period, comma, colon or parentheses. New AI features should use both.

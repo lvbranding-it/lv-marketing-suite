@@ -39,12 +39,12 @@ export function humanLabel(key: string): string {
 
 /** A value that can be written on one line, or null when it needs more room. */
 export function scalarText(value: unknown): string | null {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "string") return cleanText(value) || "—";
+  if (value === null || value === undefined) return "-";
+  if (typeof value === "string") return cleanText(value) || "-";
   if (typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value) && value.every((item) => !isRecord(item) && !Array.isArray(item))) {
-    return value.length ? value.map((item) => scalarText(item)).join(", ") : "—";
+    return value.length ? value.map((item) => scalarText(item)).join(", ") : "-";
   }
   return null;
 }
@@ -114,7 +114,7 @@ export function objectListToMarkdown(items: SnapshotRecord[]): string {
     .map((item, index) => {
       const { title, fields } = describeItem(item, `Item ${index + 1}`);
       const detail = fields.map(([key, value]) => `${humanLabel(key)}: ${inlineText(value)}`).join("; ");
-      return `- **${title}**${detail ? ` — ${detail}` : ""}`;
+      return `- **${title}**${detail ? `. ${detail}` : ""}`;
     })
     .join("\n");
 }
@@ -124,6 +124,6 @@ export function objectListToText(items: SnapshotRecord[], indent: string): strin
   return items.map((item, index) => {
     const { title, fields } = describeItem(item, `Item ${index + 1}`);
     const detail = fields.map(([key, value]) => `${humanLabel(key)}: ${inlineText(value)}`).join(", ");
-    return `${indent}• ${title}${detail ? ` — ${detail}` : ""}`;
+    return `${indent}• ${title}${detail ? `. ${detail}` : ""}`;
   });
 }

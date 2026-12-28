@@ -139,7 +139,7 @@ function RunLoader({ runId, onLoad }: { runId: string; onLoad: (msgs: ChatMessag
 function buildExportHtml(content: string, runId: string, agentIdForExport?: string, projectId?: string): string {
   const agentName = getAgent(agentIdForExport || "")?.shortName || "Agent Output";
   return buildBrandedDocument({
-    title: `${agentName} — Run ${runId.slice(0, 8)}`,
+    title: `${agentName}: Run ${runId.slice(0, 8)}`,
     meta: `${agentName} · Run ${runId.slice(0, 8)} · ${new Date().toLocaleDateString()}`,
     bodyHtml: markdownToHtml(content),
     qrTarget: projectId ? `${window.location.origin}/agents/${projectId}` : undefined,
@@ -177,7 +177,7 @@ function conversationDocument(messages: ChatMessage[], projectName?: string, pro
     content: message.content,
     meta: message.type === "agent" ? getAgent(message.agentId || "")?.shortName : undefined,
   }));
-  const label = projectName ? `${projectName} — conversation with BOSS` : "Conversation with BOSS";
+  const label = projectName ? `${projectName}: conversation with BOSS` : "Conversation with BOSS";
   return {
     label,
     html: buildBrandedDocument({
@@ -318,7 +318,7 @@ async function exportPowerPoint(
     slide.addText(title.toUpperCase(), { x: 0.48, y: 0.18, w: 12.4, h: 0.88, fontSize: 24, bold: true, color: C.dark, valign: "middle" });
     slide.addShape(pptx.ShapeType.line, { x: 0.28, y: 1.12, w: 12.7, h: 0, line: { color: C.line, width: 1 } });
     slide.addShape(pptx.ShapeType.line, { x: 0.28, y: 7.05, w: 12.7, h: 0, line: { color: C.line, width: 1 } });
-    slide.addText("LV Branding — Confidential",  { x: 0.4,  y: 7.1, w: 9,   h: 0.24, fontSize: 9, color: C.muted });
+    slide.addText("LV Branding (Confidential)",  { x: 0.4,  y: 7.1, w: 9,   h: 0.24, fontSize: 9, color: C.muted });
     slide.addText(`${idx} / ${total}`, { x: 11.9, y: 7.1, w: 1.0, h: 0.24, fontSize: 9, color: C.red, bold: true, align: "right" });
   }
 
@@ -351,7 +351,7 @@ async function exportPowerPoint(
   ts.addText(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
              { x: 0.5, y: 3.8, w: 12.3, h: 0.4, fontSize: 14, color: C.muted, align: "center" });
   ts.addShape(pptx.ShapeType.rect, { x: 0, y: 7.1, w: 13.33, h: 0.4, fill: { color: C.red }, line: { color: C.red } });
-  ts.addText("CONFIDENTIAL — LV Branding", { x: 0.5, y: 7.15, w: 12.3, h: 0.25, fontSize: 9, color: C.white, align: "center" });
+  ts.addText("LV Branding (Confidential)", { x: 0.5, y: 7.15, w: 12.3, h: 0.25, fontSize: 9, color: C.white, align: "center" });
 
   // ── Content slides (one per section, overflow onto continuation slides) ───
   let slideNum = 1;
@@ -747,7 +747,7 @@ export default function AgentRunChat({
                   className="gap-2 text-xs"
                   onClick={() => {
                     const document_ = conversationDocument(messages, projectName, projectId);
-                    if (printAsPdf(document_.html)) toast({ description: "Opening the print dialog — choose “Save as PDF”." });
+                    if (printAsPdf(document_.html)) toast({ description: "Opening the print dialog. Choose “Save as PDF”." });
                     else toast({ description: "Failed to generate PDF", variant: "destructive" });
                   }}
                 >
@@ -1044,7 +1044,7 @@ export default function AgentRunChat({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={runAgent.isPending || pendingAttachments.length >= MAX_FILES}
-              title="Attach file (images, PDF, text — max 5 MB each)"
+              title="Attach file (images, PDF or text, max 5 MB each)"
               aria-label="Attach file"
               className="shrink-0 h-11 w-11 md:h-9 md:w-9 flex items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >

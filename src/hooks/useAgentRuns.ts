@@ -177,7 +177,10 @@ export function useRunAgent() {
         throw new Error((err as { error?: string }).error ?? "Failed to run agent");
       }
 
-      return res.json() as Promise<RunResult>;
+      // A long run answers 200 before it is done, so a failure comes in the body.
+      const result = await res.json() as RunResult & { error?: string };
+      if (result.error) throw new Error(result.error);
+      return result;
     },
     onSuccess: (_, { projectId }) => {
       qc.invalidateQueries({ queryKey: ["agent_runs", projectId] });

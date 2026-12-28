@@ -1,5 +1,6 @@
 import type { CreativeRequest, PreparedContext, ProjectContext } from "./types.ts";
 import { LV_BRAND_IDENTITY_GUARDRAIL, LV_BRAND_MARK, LV_BRAND_VISUAL_IDENTITY_GUARDRAIL, asksForLogo } from "../lv-brand-identity.ts";
+import { NO_EM_DASHES } from "../em-dash.ts";
 
 const MAX_CONTEXT_CHARS = 36_000;
 /**
@@ -69,7 +70,9 @@ Use only the supplied project context. Do not invent performance claims or confi
 Objects listed as selectedObjects are what the request is about. Objects listed as inheritedDirection were connected to them on the canvas and govern how the work should be executed: honour them as direction, not as subject matter.
 An object carrying a sequence field is one step of a running order: continue from the step it follows rather than repeating it, and do not treat the earlier step as creative direction.
 For bilingual adaptation, preserve intent, positioning, voice, cultural relevance, and market fit rather than translating literally.
-Never expose hidden reasoning. Return only the useful creative result and concise rationale requested by the user.`;
+Never expose hidden reasoning. Return only the useful creative result and concise rationale requested by the user.
+
+${NO_EM_DASHES}`;
 
 function cleanText(value: unknown, max = 8_000) {
   if (typeof value !== "string") return value;
