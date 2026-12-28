@@ -47,6 +47,25 @@ export function downloadAppointmentCalendar(appointment: CalendarDownload) {
   URL.revokeObjectURL(url);
 }
 
+const PROBLEMS: Record<string, string> = {
+  APPOINTMENT_NOT_FOUND: "This appointment no longer exists. Refresh the page.",
+  NOT_AUTHORIZED: "Only owners and admins can change appointments.",
+  APPOINTMENT_MUST_BE_IN_THE_FUTURE: "That time has already passed. Edit the appointment and pick a new one.",
+  OUTSIDE_AVAILABLE_HOURS: "That time is outside this person's available hours. Pick another time, or change the hours in Availability.",
+  SLOT_OR_EMAIL_ALREADY_BOOKED: "That time is taken, or this guest already has another active appointment.",
+  SLOT_UNAVAILABLE: "That time is no longer free on the calendar. Edit the appointment and pick another.",
+  HOST_UNAVAILABLE: "This team member isn't taking appointments. Edit the appointment and choose someone else.",
+  INACTIVE_APPOINTMENT: "This appointment is already closed, so it can't be edited.",
+  ONLY_PENDING_APPOINTMENTS_CAN_BE_APPROVED: "Only a request that is waiting can be approved. Refresh the page.",
+  INVALID_GUEST_NAME: "Enter the guest's name.",
+  INVALID_GUEST_EMAIL: "That guest email doesn't look right.",
+};
+
+/** What went wrong with an appointment, in words an administrator can act on. */
+export function appointmentProblem(message: string) {
+  return PROBLEMS[message.trim()] ?? message;
+}
+
 export function zonedDateTimeToIso(localDate: string, localTime: string, timezone: string) {
   const [year, month, day] = localDate.split("-").map(Number);
   const [hour, minute] = localTime.split(":").map(Number);

@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { appointmentCalendarFile, dateIn, earliestBookable, localDateTime, zonedDateTimeToIso } from "./appointments";
+import { appointmentCalendarFile, appointmentProblem, dateIn, earliestBookable, localDateTime, zonedDateTimeToIso } from "./appointments";
 
 describe("appointment calendar helpers", () => {
   it("creates a portable tentative calendar event", () => {
@@ -48,5 +49,19 @@ describe("booking dates", () => {
     const now = Date.parse("2026-10-14T14:30:00Z"); // 9:30 AM in Chicago
     expect(earliestBookable(24, "America/Chicago", now)).toBe("Thu, Oct 15, 9:30 AM");
     expect(earliestBookable(2, "America/Chicago", now)).toBe("Wed, Oct 14, 11:30 AM");
+  });
+});
+
+describe("appointmentProblem", () => {
+  it("explains every code the database can answer with", () => {
+    const sql = readFileSync(new URL("../../supabase/migrations/20260918120000_appointment_management.sql", import.meta.url), "utf8");
+    const manage = sql.slice(sql.indexOf("function public.manage_appointment_booking("), sql.indexOf("function public.book_public_appointment("));
+    const codes = [...new Set([...manage.matchAll(/message = '([A-Z_]+)'/g)].map((match) => match[1]))].filter((code) => code !== "INVALID_APPOINTMENT_ACTION");
+    expect(codes.length).toBeGreaterThan(8);
+    for (const code of codes) expect(appointmentProblem(code), code).not.toBe(code);
+  });
+
+  it("keeps a message that is already in words", () => {
+    expect(appointmentProblem("Administrator access required")).toBe("Administrator access required");
   });
 });

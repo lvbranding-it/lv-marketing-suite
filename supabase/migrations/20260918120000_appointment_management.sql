@@ -18,6 +18,7 @@ alter table public.appointment_bookings
 alter table public.appointment_bookings
   drop constraint if exists appointment_bookings_host_id_starts_at_key;
 drop index if exists public.appointment_one_active_booking_per_email_idx;
+drop index if exists public.appointment_one_active_booking_per_slot_idx;
 
 create unique index appointment_one_active_booking_per_email_idx
   on public.appointment_bookings(page_id, lower(guest_email))
@@ -194,7 +195,7 @@ exception when unique_violation then
 end
 $$;
 
-revoke all on function public.manage_appointment_booking(uuid, text, uuid, text, text, text, text, text, timestamptz) from public;
+revoke all on function public.manage_appointment_booking(uuid, text, uuid, text, text, text, text, text, timestamptz) from public, anon;
 grant execute on function public.manage_appointment_booking(uuid, text, uuid, text, text, text, text, text, timestamptz) to authenticated;
 
 -- Preserve the public RPC while making duplicate pending requests report the
@@ -250,6 +251,12 @@ begin
     raise exception using errcode = 'P0001', message = 'SLOT_UNAVAILABLE';
   end if;
 
+  -- An appointment that is over no longer counts as this guest's active one.
+  update public.appointment_bookings
+  set status = case when status = 'confirmed' then 'completed' else 'cancelled' end
+  where page_id = v_page.id and lower(guest_email) = v_email
+    and status in ('pending', 'confirmed') and ends_at < now();
+
   begin
     insert into public.appointment_bookings(
       page_id, host_id, org_id, guest_name, guest_email, guest_phone, company,
@@ -296,5 +303,7 @@ begin
 end
 $$;
 
-revoke all on function public.book_public_appointment(text, uuid, text, text, text, text, text, timestamptz) from public;
+-- Supabase grants new functions to anon and authenticated by name, so revoking
+-- from public alone left visitors able to book around the Edge Function.
+revoke all on function public.book_public_appointment(text, uuid, text, text, text, text, text, timestamptz) from public, anon, authenticated;
 grant execute on function public.book_public_appointment(text, uuid, text, text, text, text, text, timestamptz) to service_role;

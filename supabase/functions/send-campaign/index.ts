@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 import { wrapHtml } from "../_shared/email/template.ts";
 import { suppressionSkip } from "../_shared/email/bounce.ts";
 
@@ -48,6 +49,13 @@ serve(async (req) => {
     .from("email_campaigns").select("*").eq("id", campaign_id).single();
   if (cErr || !campaign)
     return new Response(JSON.stringify({ error: "Campaign not found" }), { status: 404, headers: cors });
+  try {
+    if (!(await onTeam(db, campaign, user.id)))
+      return new Response(JSON.stringify({ error: NOT_ON_TEAM }), { status: 403, headers: cors });
+  } catch (e) {
+    console.error("Campaign access check failed", e);
+    return new Response(JSON.stringify({ error: "Could not check your access. Please try again." }), { status: 500, headers: cors });
+  }
   if (campaign.status !== "draft")
     return new Response(JSON.stringify({ error: "Campaign already sent or sending" }), { status: 400, headers: cors });
 

@@ -8,9 +8,13 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
+// Tidying up an appointment that already happened must not tell the guest it was
+// cancelled, nor take the meeting off anyone's calendar.
+const isOver = (booking: any) => new Date(booking.ends_at).getTime() < Date.now();
+
 async function notifyGuest(booking: any, page: any, host: any, action: string) {
   const sendgrid = Deno.env.get("SENDGRID_API_KEY");
-  if (!sendgrid || !["approve", "update", "cancel"].includes(action)) return;
+  if (!sendgrid || !["approve", "update", "cancel"].includes(action) || isOver(booking)) return;
   const when = new Intl.DateTimeFormat("en-US", { timeZone: page.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date(booking.starts_at));
   const approved = action === "approve";
   const cancelled = action === "cancel";
@@ -73,7 +77,7 @@ serve(async (req) => {
       }
     }
   }
-  if (action === "delete" && before.provider_event_id) {
+  if (action === "delete" && before.provider_event_id && !isOver(before)) {
     const { data: connection } = await db.from("appointment_calendar_connections").select("*").eq("host_id", before.host_id).maybeSingle();
     if (connection) {
       try {
@@ -106,7 +110,7 @@ serve(async (req) => {
   let warning = "";
 
   try {
-    if (action === "cancel" && before?.provider_event_id) {
+    if (action === "cancel" && before.provider_event_id && !isOver(before)) {
       const { data: connection } = await db.from("appointment_calendar_connections").select("*").eq("host_id", before.host_id).maybeSingle();
       if (connection) await deleteCalendarEvent(db, connection, before.provider_event_id);
     } else if (action === "approve" || (action === "update" && booking.status === "confirmed")) {

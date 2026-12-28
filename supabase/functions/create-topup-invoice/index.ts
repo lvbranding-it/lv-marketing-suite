@@ -3,6 +3,7 @@
 // Used when finalize-session ran before Wave was configured, or when it failed.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 import { chargeLine, photoCharges } from "../_shared/photo-pricing.ts";
 
 const corsHeaders = {
@@ -60,6 +61,8 @@ Deno.serve(async (req) => {
       .single();
 
     if (sessErr || !session) return json({ error: "Session not found" }, 404);
+
+    if (!(await onTeam(supabaseAdmin, session, user.id))) return json({ error: NOT_ON_TEAM }, 403);
 
     if (!session.finalized_at) {
       return json({ error: "Session is not yet finalized. The client must confirm their selection first." }, 400);

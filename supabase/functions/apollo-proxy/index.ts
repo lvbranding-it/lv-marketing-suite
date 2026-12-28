@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { AGENCY_ORG_ID, NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -28,6 +29,7 @@ serve(async (req) => {
     );
     const { data: { user }, error: authErr } = await supabaseAdmin.auth.getUser(token);
     if (authErr || !user) return json({ error: "Unauthorized" }, 401);
+    if (!(await onTeam(supabaseAdmin, { org_id: AGENCY_ORG_ID, branch_id: null }, user.id))) return json({ error: NOT_ON_TEAM }, 403);
 
     const body = await req.json() as {
       action: "people_search" | "contacts_search" | "companies_search"

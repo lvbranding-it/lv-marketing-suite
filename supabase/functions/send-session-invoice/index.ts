@@ -2,6 +2,7 @@
 // Sends an already-created Wave invoice to the client's email.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -55,7 +56,7 @@ Deno.serve(async (req) => {
     // ── Load session ─────────────────────────────────────────────────────────
     const { data: session, error: sessErr } = await supabaseAdmin
       .from("photo_sessions")
-      .select("id, name, client_name, client_email, session_invoice_id, session_invoice_url")
+      .select("id, org_id, branch_id, name, client_name, client_email, session_invoice_id, session_invoice_url")
       .eq("id", session_id)
       .single();
 
@@ -63,6 +64,8 @@ Deno.serve(async (req) => {
       console.error("[send-session-invoice] Session load error:", sessErr?.message);
       return json({ error: "Session not found" }, 404);
     }
+
+    if (!(await onTeam(supabaseAdmin, session, user.id))) return json({ error: NOT_ON_TEAM }, 403);
 
     console.log("[send-session-invoice] Session loaded:", {
       id: session.id,

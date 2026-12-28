@@ -26,6 +26,8 @@ beforeAll(async () => {
     create role anon;
     create role authenticated;
     create role service_role bypassrls;
+    -- As on Supabase: new functions are granted to each role by name.
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
     create schema auth;
     create table auth.users(id uuid primary key, email text);
     create function auth.uid() returns uuid language sql stable
@@ -191,11 +193,42 @@ describe("prospect appointment scheduler database boundary", () => {
     await expect(db.query("select ensure_appointment_booking_page($1)", [org])).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("does not allow browsers to bypass the booking edge function", async () => {
-    await as("", "anon");
+  it.each(["anon", "authenticated"])("does not allow browsers (%s) to bypass the booking edge function", async (role) => {
+    await as(role === "anon" ? "" : outsider, role);
     await expect(db.query(
       "select book_public_appointment($1,$2,'Guest','guest@example.test','',null,null,now()+interval '2 days')",
       ["lv-branding-consultation", hostId],
-    )).rejects.toMatchObject({ code: "42501" });
+    )).rejects.toMatchObject({ code: "42501", message: expect.stringContaining("permission denied") });
+  });
+
+  it("does not let visitors reach appointment management at all", async () => {
+    await as("", "anon");
+    await expect(db.query("select manage_appointment_booking($1,'cancel')", [uid(99)]))
+      .rejects.toMatchObject({ code: "42501", message: expect.stringContaining("permission denied") });
+  });
+
+  it("lets a guest book again once their last appointment is over", async () => {
+    await db.query("update appointment_booking_pages set minimum_notice_hours=0, booking_window_days=365 where id=$1", [pageId]);
+    const slot = await scalar(
+      "select starts_at from get_appointment_available_slots($1,$2,current_date,current_date+30) limit 1",
+      ["lv-branding-consultation", hostId],
+    ) as Date;
+    await db.exec("reset role");
+    for (const [email, status] of [["back@example.test", "confirmed"], ["missed@example.test", "pending"]]) {
+      await db.query(
+        "insert into appointment_bookings(page_id,host_id,org_id,guest_name,guest_email,starts_at,ends_at,status) values($1,$2,$3,'Guest',$4,now()-interval '20 days' - ($5 || ' hours')::interval,now()-interval '19 days',$6)",
+        [pageId, hostId, org, email, status === "pending" ? "1" : "2", status],
+      );
+    }
+    await as("", "service_role");
+    const again = await scalar(
+      "select book_public_appointment($1,$2,'Guest','Back@example.test','',null,null,$3)",
+      ["lv-branding-consultation", hostId, slot],
+    );
+    await as(admin);
+    expect((await db.query("select id = $1 as new, status from appointment_bookings where guest_email='back@example.test' order by starts_at", [again])).rows)
+      .toEqual([{ new: false, status: "completed" }, { new: true, status: "pending" }]);
+    // Someone else's old request is left as it was.
+    expect(await scalar("select status from appointment_bookings where guest_email='missed@example.test'")).toBe("pending");
   });
 });

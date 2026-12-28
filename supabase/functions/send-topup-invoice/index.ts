@@ -3,6 +3,7 @@
 // The invoice is auto-created by finalize-session; this function just emails it.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -66,6 +67,8 @@ Deno.serve(async (req) => {
       console.error("[send-topup-invoice] Session load error:", sessErr?.message);
       return json({ error: "Session not found" }, 404);
     }
+
+    if (!(await onTeam(supabaseAdmin, session, user.id))) return json({ error: NOT_ON_TEAM }, 403);
 
     console.log("[send-topup-invoice] Session loaded:", {
       id: session.id,

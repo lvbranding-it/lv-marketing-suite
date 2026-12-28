@@ -15,6 +15,11 @@ receipt and can download a tentative calendar hold. An owner or administrator
 can approve, edit, cancel, or delete the request from `/appointments`; approval
 creates the connected provider event and sends the final confirmation email.
 
+The host is emailed about each new request, because it reaches their calendar
+only once it is approved. Removing an appointment that already happened does not
+email the guest or touch the calendar, and a guest can book again once their
+last appointment is over.
+
 ## Provider OAuth setup
 
 Use this exact redirect URI for both provider applications:

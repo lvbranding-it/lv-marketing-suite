@@ -1,11 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { intakeInvite } from "../_shared/intake-link.ts";
+import { NOT_ON_TEAM, onTeam } from "../_shared/team-access.ts";
 
 const SENDGRID_API_KEY   = Deno.env.get("SENDGRID_API_KEY")!;
 const SUPABASE_URL       = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const FROM_EMAIL         = "admin@lvbranding.com";
 const FROM_NAME          = "LV Branding";
+const APP_URL            = Deno.env.get("APP_URL") || "https://marketing.lvbranding.com";
 const LV_LOGO_URL        = "https://lv-marketing-suite.vercel.app/lv-logo.png";
 
 const cors = {
@@ -160,6 +163,30 @@ serve(async (req) => {
     });
   }
 
+  const invite = intakeInvite(intake_link, APP_URL);
+  if (!invite) {
+    return new Response(JSON.stringify({ error: "That is not one of our brief links" }), {
+      status: 400, headers: { ...cors, "Content-Type": "application/json" },
+    });
+  }
+
+  // Whoever can see the contact on the Intake page may invite them.
+  try {
+    const { data: contact, error: contactErr } = await db
+      .from("contacts").select("org_id, branch_id").eq("id", invite.contactId).maybeSingle();
+    if (contactErr) throw contactErr;
+    if (!contact || !(await onTeam(db, contact, user.id))) {
+      return new Response(JSON.stringify({ error: NOT_ON_TEAM }), {
+        status: 403, headers: { ...cors, "Content-Type": "application/json" },
+      });
+    }
+  } catch (e) {
+    console.error("Intake invite access check failed", e);
+    return new Response(JSON.stringify({ error: "Could not check your access. Please try again." }), {
+      status: 500, headers: { ...cors, "Content-Type": "application/json" },
+    });
+  }
+
   if (!SENDGRID_API_KEY) {
     console.error("SENDGRID_API_KEY is not set");
     return new Response(JSON.stringify({ error: "Email service not configured" }), {
@@ -170,7 +197,7 @@ serve(async (req) => {
   const emailHtml = buildIntakeEmail({
     message,
     senderName: sender_name || "The LV Branding Team",
-    intakeLink: intake_link,
+    intakeLink: invite.url,
     subject,
   });
 

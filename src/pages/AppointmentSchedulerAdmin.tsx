@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "@/hooks/useOrg";
 import { useToast } from "@/hooks/use-toast";
-import { downloadAppointmentCalendar, earliestBookable, localDateTime, zonedDateTimeToIso } from "@/lib/appointments";
+import { appointmentProblem, downloadAppointmentCalendar, earliestBookable, localDateTime, zonedDateTimeToIso } from "@/lib/appointments";
 
 type PageRow = {
   id: string; org_id: string; slug: string; title: string; description: string; timezone: string;
@@ -229,7 +229,7 @@ export default function AppointmentSchedulerAdmin() {
       try { message = (await errorResponse.clone().json())?.error || message; } catch { /* keep the transport error */ }
     }
     if (message) {
-      toast({ variant: "destructive", title: "Appointment was not updated", description: message });
+      toast({ variant: "destructive", title: "Appointment was not updated", description: appointmentProblem(message) });
       return false;
     }
     const labels = { approve: "Appointment approved", update: "Appointment updated", cancel: "Appointment cancelled", delete: "Appointment deleted" };
@@ -282,6 +282,8 @@ export default function AppointmentSchedulerAdmin() {
   const bookingCard = (booking: BookingRow) => {
     const host = hosts.find((item) => item.id === booking.host_id);
     const busy = managingId === booking.id;
+    // A request whose time passed can still be moved; a meeting that happened can only be removed.
+    const active = booking.status === "pending" || (booking.status === "confirmed" && new Date(booking.ends_at) >= new Date());
     return <article key={booking.id} className="rounded-2xl border bg-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -293,10 +295,10 @@ export default function AppointmentSchedulerAdmin() {
       </div>
       <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
         {booking.status === "pending" && <Button size="sm" disabled={busy} onClick={() => manageBooking(booking, "approve")} className="gap-1.5">{busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve</Button>}
-        {["pending", "confirmed"].includes(booking.status) && <Button size="sm" variant="outline" disabled={busy} onClick={() => openEditor(booking)} className="gap-1.5"><Pencil size={14} /> Edit</Button>}
-        {booking.status === "confirmed" && <Button size="sm" variant="outline" onClick={() => addBookingToCalendar(booking)} className="gap-1.5"><CalendarPlus size={14} /> Add to calendar</Button>}
-        {["pending", "confirmed"].includes(booking.status) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => manageBooking(booking, "cancel")} className="gap-1.5 text-destructive"><X size={14} /> Cancel</Button>}
-        {!["pending", "confirmed"].includes(booking.status) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => manageBooking(booking, "delete")} className="gap-1.5 text-destructive"><Trash2 size={14} /> Delete</Button>}
+        {active && <Button size="sm" variant="outline" disabled={busy} onClick={() => openEditor(booking)} className="gap-1.5"><Pencil size={14} /> Edit</Button>}
+        {booking.status === "confirmed" && active && <Button size="sm" variant="outline" onClick={() => addBookingToCalendar(booking)} className="gap-1.5"><CalendarPlus size={14} /> Add to calendar</Button>}
+        {active && <Button size="sm" variant="ghost" disabled={busy} onClick={() => manageBooking(booking, "cancel")} className="gap-1.5 text-destructive"><X size={14} /> Cancel</Button>}
+        {!active && <Button size="sm" variant="ghost" disabled={busy} onClick={() => manageBooking(booking, "delete")} className="gap-1.5 text-destructive"><Trash2 size={14} /> Delete</Button>}
       </div>
     </article>;
   };
