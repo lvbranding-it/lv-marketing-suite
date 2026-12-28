@@ -5,10 +5,11 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AiAccessError, requireAiOrganization, requireAiUser } from "../_shared/ai-authorization.ts";
-import { BOSS_DECLINED, BOSS_MODEL, bossHeaders } from "../_shared/boss-model.ts";
+import { checkSize, readReferences } from "../_shared/boss-files.ts";
+import { BOSS_DECLINED, BOSS_MODEL, bossHeaders, bossUsage } from "../_shared/boss-model.ts";
 import { decryptSocialToken, graphRequest } from "../_shared/social-meta.ts";
 import {
-  readWriterReply, readWriterRequest, WRITER_FAILED, writerMessage, writerUsage,
+  readWriterReply, readWriterRequest, WRITER_FAILED, writerMessage,
   type WriterBrand, type WriterPlatform,
 } from "../_shared/social-writer.ts";
 
@@ -47,7 +48,7 @@ async function instagramCaptions(db: any, account: Account | undefined): Promise
   }
 }
 
-async function readBrand(db: any, orgId: string, accountIds: string[]): Promise<WriterBrand | null> {
+async function readBrand(db: any, orgId: string, accountIds: string[], referenceIds: string[]): Promise<WriterBrand | null> {
   const { data } = await db.from("social_accounts")
     .select("id,platform,display_name,status,page_id,project_id,provider_account_id,instagram_business_account_id").eq("org_id", orgId);
   const accounts = (data ?? []) as Account[];
@@ -57,7 +58,8 @@ async function readBrand(db: any, orgId: string, accountIds: string[]): Promise<
   const members = lead.page_id ? accounts.filter((account) => account.page_id === lead.page_id) : [lead];
   const projectId = members.find((account) => account.project_id)?.project_id;
 
-  const [project, sent, live] = await Promise.all([
+  const [references, project, sent, live] = await Promise.all([
+    readReferences(db, orgId, projectId, referenceIds),
     projectId
       ? db.from("projects").select("name,description,marketing_context,brand_snapshot").eq("org_id", orgId).eq("id", projectId).maybeSingle()
       : { data: null },
@@ -82,6 +84,7 @@ async function readBrand(db: any, orgId: string, accountIds: string[]): Promise<
     accounts: members.map((account) => ({ platform: account.platform, name: account.display_name })),
     project: client ? { name: client.name, strategy: client.marketing_context?.raw_markdown || [client.description, snapshot].filter(Boolean).join("\n\n") } : null,
     recent,
+    references,
   };
 }
 
@@ -98,8 +101,10 @@ serve(async (req) => {
     const apiKey = Deno.env.get("CLAUDE_API_KEY") || Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) return json({ error: "BOSS is not set up yet." }, 503);
 
-    const brand = await readBrand(db, request.org_id, request.account_ids);
+    const brand = await readBrand(db, request.org_id, request.account_ids, request.reference_ids);
     if (!brand) return json({ error: "That account is no longer connected." }, 404);
+
+    checkSize(brand.references ?? []);
 
     // Supabase drops a request that has sent nothing for 150 seconds.
     const answer = await fetch("https://api.anthropic.com/v1/messages", {
@@ -111,10 +116,10 @@ serve(async (req) => {
     }
     const message = await answer.json();
 
-    const { tokens, cents } = writerUsage(message.usage);
+    const { tokens, cents } = bossUsage(message.usage);
     const { error: usageError } = await db.from("branch_usage_events").insert({
       org_id: request.org_id, user_id: userId, source_type: "social_writer", units: tokens, unit_type: "tokens",
-      estimated_cost_cents: cents, metadata: { model: BOSS_MODEL, change: Boolean(request.change), pictures: request.images.length },
+      estimated_cost_cents: cents, metadata: { model: BOSS_MODEL, change: Boolean(request.change), pictures: request.images.length, references: brand.references?.length ?? 0 },
     });
     if (usageError) console.error("social-writer: usage not recorded", usageError.message);
 

@@ -16,7 +16,8 @@ import {
   completeAdvisorResponse,
 } from "../_shared/portal-advisor.ts";
 import { BOSS_IDENTITY } from "../_shared/boss-identity.ts";
-import { BOSS_DECLINED, BOSS_MODEL, BOSS_PRICE, bossHeaders, bossRequest, todayContext } from "../_shared/boss-model.ts";
+import { bossMessages, readFiles, readReferences, readTurns } from "../_shared/boss-files.ts";
+import { BOSS_DECLINED, BOSS_MODEL, bossHeaders, bossRequest, bossUsage, todayContext, type BossUsage } from "../_shared/boss-model.ts";
 import { emDashStream, NO_EM_DASHES, withoutEmDashes } from "../_shared/em-dash.ts";
 import { LV_BRAND_IDENTITY_GUARDRAIL } from "../_shared/lv-brand-identity.ts";
 
@@ -151,20 +152,10 @@ serve(async (req) => {
       }
     }
 
-    // Build messages array
-    const messages: { role: string; content: string }[] = [];
-
-    // Add conversation history
-    if (conversationHistory && Array.isArray(conversationHistory)) {
-      for (const msg of conversationHistory) {
-        messages.push({ role: msg.role, content: msg.content });
-      }
-    }
-
-    // Prepend marketing context to the first user message if provided
-    let finalUserMessage = userMessage;
+    // The client's marketing context leads the conversation. It used to go only
+    // with the first message, so BOSS lost it on every follow-up.
+    let background = "";
     if (
-      messages.length === 0 &&
       marketingContext &&
       typeof marketingContext === "object" &&
       Object.keys(marketingContext).length > 0
@@ -174,10 +165,19 @@ serve(async (req) => {
         ? String((marketingContext as Record<string, unknown>).raw_markdown)
         : JSON.stringify(marketingContext, null, 2);
 
-      finalUserMessage = `## Product Marketing Context\n\nUse this as background; don't re-ask for information already captured here:\n\n${contextStr}\n\n---\n\n${userMessage}`;
+      background = `## Product Marketing Context\n\nUse this as background; don't re-ask for information already captured here:\n\n${contextStr}`;
     }
 
-    messages.push({ role: "user", content: finalUserMessage });
+    const messages = bossMessages(
+      [
+        ...readTurns(conversationHistory),
+        { role: "user", content: userMessage, files: advisor ? [] : readFiles(requestBody.attachments) },
+      ],
+      {
+        background,
+        references: advisor ? [] : await readReferences(supabaseAdmin, orgId, requestBody.projectId, requestBody.referenceIds),
+      },
+    );
 
     // Prepend the permanent LV Branding agency identity to every skill's system prompt.
     // This ensures all Claude calls are grounded in who we are, what we do, and
@@ -234,8 +234,7 @@ serve(async (req) => {
       const reader = claudeResponse.body!.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let inputTokens = 0;
-      let outputTokens = 0;
+      let usage: BossUsage = {};
       let advisorText = "";
       let advisorCompleted = false;
       let advisorFailed = false;
@@ -272,19 +271,9 @@ serve(async (req) => {
                 event.delta?.stop_reason === "max_tokens"
               )
                 advisorFailed = true;
-              if (event.type === "message_start") {
-                inputTokens = Number(
-                  event.message?.usage?.input_tokens ?? inputTokens,
-                );
-                outputTokens = Number(
-                  event.message?.usage?.output_tokens ?? outputTokens,
-                );
-              }
-              if (event.type === "message_delta") {
-                outputTokens = Number(
-                  event.usage?.output_tokens ?? outputTokens,
-                );
-              }
+              if (event.type === "message_start") usage = event.message?.usage ?? {};
+              if (event.type === "message_delta" && event.usage?.output_tokens)
+                usage = { ...usage, output_tokens: event.usage.output_tokens };
               if (
                 event.type === "content_block_delta" &&
                 event.delta?.type === "text_delta" &&
@@ -312,22 +301,20 @@ serve(async (req) => {
         }
 
         if (!advisor && supabaseAdmin && orgId) {
-          const estimatedCostCents = Math.ceil(
-            (inputTokens * BOSS_PRICE.input + outputTokens * BOSS_PRICE.output) / 1_000_000,
-          );
+          const { tokens, cents } = bossUsage(usage);
 
           await supabaseAdmin.from("branch_usage_events").insert({
             org_id: orgId,
             branch_id: branchId ?? null,
             user_id: userId,
             source_type: sourceType ?? "ai_skill",
-            units: inputTokens + outputTokens,
+            units: tokens,
             unit_type: "tokens",
-            estimated_cost_cents: estimatedCostCents,
+            estimated_cost_cents: cents,
             metadata: {
               model: BOSS_MODEL,
-              input_tokens: inputTokens,
-              output_tokens: outputTokens,
+              input_tokens: tokens - (usage.output_tokens ?? 0),
+              output_tokens: usage.output_tokens ?? 0,
             },
           });
         }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as authorization from "./ai-authorization";
+import * as bossFiles from "./boss-files";
 import * as bossModel from "./boss-model";
 import * as writer from "./social-writer";
 
@@ -37,6 +38,7 @@ describe("what the composer sends", () => {
     ["no format", { formats: {} }, "Choose a destination first."],
     ["a workspace that is not an id", { org_id: "x" }, "Invalid workspace"],
     ["a picture that is a link", { images: ["https://example.test/a.jpg"] }, "The pictures could not be read."],
+    ["references that are not ids", { reference_ids: ["../other"] }, "The saved references could not be read."],
     ["too many pictures", { images: Array(11).fill(picture) }, "The pictures could not be read."],
     ["nothing to write from", { brief: " ", images: [] }, "Tell BOSS what the post is about, or add its pictures first."],
     ["a brief that would be cut", { brief: "a".repeat(20_001) }, "That text is too long. Paste the part this post is about."],
@@ -105,8 +107,8 @@ describe("what comes back", () => {
 
   it("is priced with the cache", () => {
     // 1,000 + 12,500 at $4 a million and 2,000 at $20: 9.4 cents.
-    expect(writer.writerUsage(answer(good).usage)).toEqual({ tokens: 13_000, cents: 10 });
-    expect(writer.writerUsage({ cache_read_input_tokens: 10_000, output_tokens: 500 }).cents).toBe(2);
+    expect(bossModel.bossUsage(answer(good).usage)).toEqual({ tokens: 13_000, cents: 10 });
+    expect(bossModel.bossUsage({ cache_read_input_tokens: 10_000, output_tokens: 500 }).cents).toBe(2);
   });
 });
 
@@ -118,15 +120,18 @@ describe("the endpoint", () => {
   ];
 
   /** The real handler, with the database, Meta and Claude standing in. */
-  function endpoint({ session = true, member = true, claude = () => Response.json(answer(good)), graph = async (_path: string): Promise<unknown> => ({ data: { data: [{ caption: "Posted from a phone" }, {}] } }) } = {}) {
+  function endpoint({ references = [] as object[], session = true, member = true, claude = () => Response.json(answer(good)), graph = async (_path: string): Promise<unknown> => ({ data: { data: [{ caption: "Posted from a phone" }, {}] } }) } = {}) {
     const usage: Record<string, unknown>[] = [];
     const filters: string[] = [];
     const tables: Record<string, unknown> = {
       team_members: member ? { user_id: "alice" } : null, social_accounts: accounts, social_account_credentials: { encrypted_access_token: "x" },
       projects: { name: "LV Campaign", marketing_context: { raw_markdown: "THE STRATEGY" }, brand_snapshot: {} },
+      project_references: references,
       social_post_variants: [{ platform: "facebook", caption: "Sent from here" }],
     };
+    const opened: string[] = [];
     const db = {
+      storage: { from: () => ({ download: async (path: string) => { opened.push(path); return { data: new Blob(["saved"]), error: null }; } }) },
       auth: { getUser: async () => ({ data: { user: session ? { id: "alice" } : null }, error: null }) },
       from: (table: string) => {
         const query: any = {
@@ -145,7 +150,7 @@ describe("the endpoint", () => {
     const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     const modules: Record<string, unknown> = {
       "http/server": { serve: (fn: typeof handler) => { handler = fn; } }, "supabase-js": { createClient: () => db },
-      "ai-authorization": authorization, "boss-model": bossModel, "social-writer": writer,
+      "ai-authorization": authorization, "boss-files": bossFiles, "boss-model": bossModel, "social-writer": writer,
       "social-meta": { decryptSocialToken: async () => "token", graphRequest: graph },
     };
     new Function("require", "exports", "Deno", "fetch", outputText)(
@@ -155,7 +160,7 @@ describe("the endpoint", () => {
       const response = await handler(new Request("https://example.test", { method: "POST", headers: { Authorization: "Bearer token" }, body: JSON.stringify(payload) }));
       return { status: response.status, data: await response.json() };
     };
-    return { call, provider, usage, filters };
+    return { call, provider, usage, filters, opened };
   }
 
   it("writes from the brand's project and captions, and records the cost", async () => {
@@ -167,6 +172,16 @@ describe("the endpoint", () => {
     expect(app.filters).toContain(`projects.org_id=${org}`);
     expect(app.filters).toContain(`social_accounts.org_id=${org}`);
     expect(app.usage).toEqual([expect.objectContaining({ org_id: org, user_id: "alice", source_type: "social_writer", estimated_cost_cents: 10 })]);
+  });
+
+  it("shows Claude the project's saved references, apart from the post's pictures", async () => {
+    const app = endpoint({ references: [{ id: other, kind: "competitor", title: "Their ad", note: "", mime_type: "image/jpeg" }] });
+    expect((await app.call({ ...body, reference_ids: [other] })).status).toBe(200);
+    const { content } = JSON.parse(String(app.provider.mock.calls[0][1].body)).messages[0];
+    expect(content.filter((block: { type: string }) => block.type === "image")).toHaveLength(3);
+    expect(content[1].text).toContain("Never present it as the client's");
+    expect(app.opened).toEqual([`${project}/${other}`]);
+    expect(app.filters).toEqual(expect.arrayContaining([`project_references.project_id=${project}`, `project_references.projects.org_id=${org}`]));
   });
 
   it("still writes when Instagram does not answer", async () => {

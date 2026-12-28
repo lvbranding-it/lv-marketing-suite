@@ -18,6 +18,11 @@ import {
 } from "@/hooks/useSkillOutputs";
 import { useProject } from "@/hooks/useProjects";
 import { useSkillRunner } from "@/hooks/useSkillRunner";
+import { useBossFiles } from "@/hooks/useBossFiles";
+import { useReferenceChoice } from "@/hooks/useProjectReferences";
+import { AttachButton, FileDrop, FileTiles } from "@/components/boss/BossFiles";
+import ReferenceBar from "@/components/boss/ReferenceBar";
+import { MAX_FILES } from "../../supabase/functions/_shared/boss-file-rules.ts";
 import { useOrg } from "@/hooks/useOrg";
 import { useAuth } from "@/hooks/useAuth";
 import { getSkill, SKILL_CATEGORIES } from "@/data/skills";
@@ -52,6 +57,8 @@ export default function OutputDetail() {
   const { streaming, streamedText, conversationHistory, error, run, init } =
     useSkillRunner();
 
+  const attached = useBossFiles();
+  const choice = useReferenceChoice(output?.project_id);
   const [followUp, setFollowUp] = useState("");
   const [initialized, setInitialized] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
@@ -121,14 +128,21 @@ export default function OutputDetail() {
   };
 
   const handleFollowUp = async () => {
-    if (!followUp.trim() || streaming || !skill) return;
+    if (!followUp.trim() || streaming || attached.preparing || !skill) return;
     const message = followUp.trim();
+    const files = attached.files;
     setFollowUp("");
+    attached.setFiles([]);
     const marketingContext =
       project?.context_complete
         ? (project.marketing_context as Record<string, unknown>)
         : undefined;
-    await run(message, skill, marketingContext, output?.branch_id ?? project?.branch_id ?? null);
+    const answered = await run(message, skill, marketingContext, output?.branch_id ?? project?.branch_id ?? null, {
+      files, projectId: output?.project_id, referenceIds: choice.ids,
+    });
+    if (answered) return;
+    setFollowUp((typed) => typed || message);
+    attached.setFiles((added) => [...files, ...added].slice(0, MAX_FILES));
   };
 
   const handleSaveContinuation = () => {
@@ -322,8 +336,11 @@ export default function OutputDetail() {
         </ScrollArea>
 
         {/* Follow-up input */}
-        <div className="border-t bg-background px-4 sm:px-6 py-3 shrink-0">
+        <FileDrop onFiles={attached.add} disabled={streaming} className="border-t bg-background px-4 sm:px-6 py-3 shrink-0">
+          {output.project_id && <ReferenceBar projectId={output.project_id} choice={choice} className="max-w-4xl mx-auto mb-2" />}
+          <FileTiles files={attached.files} onRemove={attached.remove} className="max-w-4xl mx-auto mb-2" />
           <div className="max-w-4xl mx-auto flex flex-col sm:flex-row gap-2">
+            <AttachButton onFiles={attached.add} preparing={attached.preparing} disabled={streaming || attached.full} className="self-start sm:self-end" />
             <Textarea
               value={followUp}
               onChange={(e) => setFollowUp(e.target.value)}
@@ -342,7 +359,7 @@ export default function OutputDetail() {
             <div className="flex sm:flex-col gap-2 self-end">
               <Button
                 onClick={handleFollowUp}
-                disabled={!followUp.trim() || streaming || !initialized}
+                disabled={!followUp.trim() || streaming || attached.preparing || !initialized}
                 className="flex-1 sm:flex-none sm:w-10 h-9 gap-1.5 sm:gap-0"
               >
                 {streaming ? (
@@ -364,7 +381,7 @@ export default function OutputDetail() {
               )}
             </div>
           </div>
-        </div>
+        </FileDrop>
       </div>
 
       <SaveOutputDialog

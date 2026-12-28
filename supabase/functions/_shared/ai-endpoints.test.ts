@@ -5,6 +5,7 @@ import * as portalAdvisor from "./portal-advisor";
 import * as authorization from "./ai-authorization";
 import * as brandIdentity from "./lv-brand-identity";
 import * as bossIdentity from "./boss-identity";
+import * as bossFiles from "./boss-files";
 import * as bossModel from "./boss-model";
 import * as emDash from "./em-dash";
 
@@ -16,11 +17,15 @@ function endpoint(
   advisorAllowed = false,
   /** Claude's answer for a member's run; without it the provider must not be reached. */
   reply?: () => Response,
+  references: Record<string, unknown>[] = [],
 ) {
   let handler!: (request: Request) => Promise<Response>;
   const calls: string[] = [];
   const updates: Record<string, unknown>[] = [];
+  const filters: string[] = [];
+  const inserts: Record<string, any>[] = [];
   const db = {
+    storage: { from: (bucket: string) => ({ download: async (path: string) => { calls.push(`${bucket}/${path}`); return { data: new Blob(["saved"]), error: null }; } }) },
     auth: {
       getUser: async () => ({
         data: { user: validSession ? { id: "alice" } : null },
@@ -38,8 +43,11 @@ function endpoint(
       calls.push(table);
       const query = {
         select: () => query,
-        eq: () => query,
-        insert: () => query,
+        eq: (column: string, value: unknown) => { filters.push(`${table}.${column}=${value}`); return query; },
+        in: () => query,
+        order: () => query,
+        then: (done: (value: unknown) => unknown) => Promise.resolve({ data: table === "project_references" ? references : null, error: null }).then(done),
+        insert: (row: Record<string, unknown>) => { inserts.push(row); return query; },
         update: (values: Record<string, unknown>) => {
           updates.push(values);
           return query;
@@ -50,7 +58,7 @@ function endpoint(
             table === "team_members" && member
               ? { user_id: "alice" }
               : table === "projects" && reply
-                ? { name: "Casa Melilla", marketing_context: { raw_markdown: `${"x".repeat(20_000)} END OF STRATEGY` }, brand_snapshot: {} }
+                ? { name: "Casa Melilla", marketing_context: { raw_markdown: `${"x".repeat(20_000)} END OF STRATEGY` }, brand_snapshot: { tone: "SAVED TONE" } }
                 : null,
           error: null,
         }),
@@ -87,6 +95,7 @@ function endpoint(
     if (id.includes("ai-authorization")) return authorization;
     if (id.includes("lv-brand-identity")) return brandIdentity;
     if (id.includes("boss-identity")) return bossIdentity;
+    if (id.includes("boss-files")) return bossFiles;
     if (id.includes("boss-model")) return bossModel;
     if (id.includes("em-dash")) return emDash;
     throw new Error(`Unexpected import ${id}`);
@@ -97,7 +106,7 @@ function endpoint(
     { env: { get: () => "configured" } },
     provider,
   );
-  return { handler, calls, provider, updates };
+  return { handler, calls, provider, updates, filters, inserts };
 }
 
 const orgId = "11111111-1111-4111-8111-111111111111";
@@ -303,5 +312,66 @@ describe("BOSS's model and date", () => {
       const app = endpoint("skill-run", true, true, false, stream(event));
       expect(await (await app.handler(request())).text()).toContain(JSON.stringify({ error: message }));
     }
+  });
+});
+
+describe("photos and references", () => {
+  const photo = { name: "plato.jpg", type: "image/jpeg", data: "AAAA" };
+  const logo = { id: "33333333-3333-4333-8333-333333333333", kind: "logo", title: "Main logo", note: "Never in black", mime_type: "image/jpeg" };
+  const earlier = [{ role: "user", content: "Look at this dish", files: [photo] }, { role: "assistant", content: "It looks warm." }];
+  const answers: Record<string, () => Response> = {
+    "agent-run": () => Response.json({ content: [{ type: "text", text: "Done" }], stop_reason: "end_turn", usage: { input_tokens: 100, cache_read_input_tokens: 9_000, output_tokens: 50 } }),
+    "skill-run": () => new Response([
+      { type: "message_start", message: { usage: { input_tokens: 100, cache_creation_input_tokens: 100_000, output_tokens: 1 } } },
+      { type: "content_block_delta", delta: { type: "text_delta", text: "Done" } }, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 50 } }, { type: "message_stop" },
+    ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")),
+  };
+  const sent = (app: ReturnType<typeof endpoint>) => JSON.parse(app.provider.mock.calls[0][1].body as string);
+
+  it.each(["agent-run", "skill-run"])("%s still shows Claude an earlier photo on a follow-up, after the client's saved references", async (name) => {
+    const app = endpoint(name, true, true, false, answers[name], [logo]);
+    const response = await app.handler(request({ ...body, conversationHistory: earlier, referenceIds: [logo.id], marketingContext: { raw_markdown: "THE STRATEGY" } }));
+    expect(await response.text()).toContain("Done");
+    const { messages, system } = sent(app);
+    expect(messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant", "user"]);
+    const first = JSON.stringify(messages[0].content);
+    expect(messages[0].content.filter((block: { type: string }) => block.type === "image")).toHaveLength(2);
+    expect(first).toContain("Never in black");
+    expect(first.indexOf("Main logo")).toBeLessThan(first.indexOf("plato.jpg"));
+    // The strategy is there on a follow-up too.
+    expect(name === "agent-run" ? system : first).toContain("STRATEGY");
+    // Only this workspace's references, from the project's own folder.
+    expect(app.filters).toEqual(expect.arrayContaining([`project_references.project_id=${projectId}`, `project_references.projects.org_id=${orgId}`]));
+    expect(app.calls).toContain(`project-references/${projectId}/${logo.id}`);
+  });
+
+  it.each(["agent-run", "skill-run"])("%s refuses a file BOSS cannot open, before it costs anything", async (name) => {
+    const app = endpoint(name, true, true, false, answers[name]);
+    const response = await app.handler(request({ ...body, attachments: [{ ...photo, name: "deck.pptx", type: "application/zip" }] }));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain("deck.pptx");
+    expect(app.provider).not.toHaveBeenCalled();
+    expect(app.inserts).toEqual([]);
+  });
+
+  it("remembers the names of an agent run's files, not the files", async () => {
+    const app = endpoint("agent-run", true, true, false, answers["agent-run"]);
+    await (await app.handler(request({ ...body, attachments: [photo] }))).text();
+    expect(app.inserts[0].input).toEqual({ text: "Help", files: ["plato.jpg"] });
+  });
+
+  it("keeps an agent's changing snapshot after the files, so they can be reused", async () => {
+    const app = endpoint("agent-run", true, true, false, answers["agent-run"]);
+    await (await app.handler(request({ ...body, attachments: [photo] }))).text();
+    const { system, messages } = sent(app);
+    expect(system).not.toContain("SAVED TONE");
+    const content: { type: string; text?: string }[] = messages[0].content;
+    expect(content.findIndex((block) => block.text?.includes("SAVED TONE"))).toBeGreaterThan(content.findIndex((block) => block.type === "image"));
+  });
+
+  it("counts reused and stored files in what a skill cost", async () => {
+    const app = endpoint("skill-run", true, true, false, answers["skill-run"]);
+    await (await app.handler(request({ ...body, attachments: [photo] }))).text();
+    expect(app.inserts).toEqual([expect.objectContaining({ units: 100_150, estimated_cost_cents: 51, metadata: expect.objectContaining({ input_tokens: 100_100, output_tokens: 50 }) })]);
   });
 });

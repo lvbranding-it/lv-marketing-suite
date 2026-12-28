@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "./useOrg";
 import type { ProjectActivity } from "@/lib/agents/runHistory";
+import type { BossFile } from "../../supabase/functions/_shared/boss-file-rules.ts";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -11,7 +12,7 @@ export interface AgentRun {
   project_id:       string;
   agent_id:         string;
   agent_pack_version: string;
-  input:            { text?: string };
+  input:            { text?: string; files?: string[] };
   output_full_text: string;
   output_sections:  { key: string; title: string; content: string }[];
   brand_snapshot:   Record<string, unknown>;
@@ -132,12 +133,6 @@ export function useAgentProjectActivity() {
 
 // ── Mutation: run an agent ────────────────────────────────────────────────────
 
-export interface Attachment {
-  name: string;
-  type: string;  // MIME type
-  data: string;  // base64-encoded file content (no data-URL prefix)
-}
-
 interface RunAgentParams {
   orgId:               string;
   projectId:           string;
@@ -146,8 +141,10 @@ interface RunAgentParams {
   languageControl?:    { language: string };
   mode?:               "create" | "revise";
   parentRunId?:        string;
-  conversationHistory?: { role: "user" | "assistant"; content: string }[];
-  attachments?:        Attachment[];
+  conversationHistory?: { role: "user" | "assistant"; content: string; files?: BossFile[] }[];
+  attachments?:        BossFile[];
+  /** Which of the project's saved references to use. */
+  referenceIds?:       string[];
 }
 
 export function useRunAgent() {

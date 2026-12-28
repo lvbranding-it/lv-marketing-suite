@@ -1,10 +1,13 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { BossFile } from "../../supabase/functions/_shared/boss-file-rules.ts";
 
 const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
 export interface Message {
   role: "user" | "assistant";
   content: string;
+  /** Sent again with every follow-up, so BOSS keeps seeing them. */
+  files?: BossFile[];
 }
 
 export interface StreamCallbacks {
@@ -22,6 +25,10 @@ export type SkillStreamParams =
       orgId?: string;
       branchId?: string | null;
       sourceType?: string;
+      attachments?: BossFile[];
+      /** The client project, and which of its saved references to use. */
+      projectId?: string | null;
+      referenceIds?: string[];
     }
   | {
       mode: "portal_advisor";

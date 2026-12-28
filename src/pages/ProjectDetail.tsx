@@ -4,11 +4,13 @@ import {
   ArrowLeft, CheckCircle2, AlertCircle, Settings2, Zap,
   FileText, Sparkles, ClipboardList, Mail, Building2,
   Globe, Users, Target, Award, MessageSquare,
-  SearchX,
+  SearchX, Bookmark,
 } from "lucide-react";
 import AppShell from "@/components/layout/AppShell";
 import SkillOutputCard from "@/components/skills/SkillOutputCard";
 import MarketingContextWizard from "@/components/projects/MarketingContextWizard";
+import ReferencesDialog from "@/components/boss/ReferencesDialog";
+import { useProjectReferences } from "@/hooks/useProjectReferences";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -64,6 +66,8 @@ export default function ProjectDetail() {
   const { data: outputs = [], isLoading: outputsLoading } = useSkillOutputs({ projectId });
 
   const [showWizard, setShowWizard] = useState(false);
+  const [showReferences, setShowReferences] = useState(false);
+  const { data: references = [] } = useProjectReferences(projectId);
 
   useEffect(() => {
     if (searchParams.get("setup") === "context" && project && !project.context_complete) {
@@ -197,6 +201,22 @@ export default function ProjectDetail() {
             <Settings2 size={12} className="mr-1.5" />
             {project.context_complete ? "Edit" : "Set Up"}
           </Button>
+        </div>
+
+        {/* ── What BOSS knows by sight ────────────────────────────────────── */}
+        <div className="flex items-center justify-between bg-card border border-border rounded-lg px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Bookmark size={15} className="shrink-0 text-muted-foreground" />
+            <span className="text-sm font-medium">References for BOSS</span>
+            <span className="truncate text-xs text-muted-foreground">
+              {references.length ? `${references.length} saved` : "(logo, brand guide, photos)"}
+            </span>
+          </div>
+          <Button variant="ghost" size="sm" className="text-xs" onClick={() => setShowReferences(true)}>
+            <Settings2 size={12} className="mr-1.5" />
+            {references.length ? "Manage" : "Add"}
+          </Button>
+          <ReferencesDialog projectId={project.id} open={showReferences} onOpenChange={setShowReferences} />
         </div>
 
         {/* ── Tabs ────────────────────────────────────────────────────────── */}

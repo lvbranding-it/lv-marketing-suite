@@ -5,6 +5,7 @@ import { useAuth } from "./useAuth";
 import { useOrg } from "./useOrg";
 import { useLanguage } from "./useLanguage";
 import type { Skill } from "@/data/skills";
+import type { BossFile } from "../../supabase/functions/_shared/boss-file-rules.ts";
 
 interface SkillRunnerState {
   streaming: boolean;
@@ -25,13 +26,17 @@ export function useSkillRunner() {
     error: null,
   });
 
+  /** Resolves to whether BOSS answered, so the page can give back what was typed and attached. */
   const run = useCallback(
     async (
       userMessage: string,
       skill: Skill,
       marketingContext?: Record<string, unknown>,
-      branchId?: string | null
-    ) => {
+      branchId?: string | null,
+      material: { files?: BossFile[]; projectId?: string | null; referenceIds?: string[] } = {},
+    ): Promise<boolean> => {
+      const files = material.files ?? [];
+      let answered = false;
       setState((prev) => ({
         ...prev,
         streaming: true,
@@ -51,6 +56,9 @@ export function useSkillRunner() {
           orgId: org?.id,
           branchId: branchId ?? null,
           sourceType: "ai_skill",
+          attachments: files,
+          projectId: material.projectId ?? null,
+          referenceIds: material.referenceIds ?? [],
         },
         {
           onToken: (token) => {
@@ -60,12 +68,13 @@ export function useSkillRunner() {
             }));
           },
           onComplete: (fullText) => {
+            answered = true;
             setState((prev) => ({
               ...prev,
               streaming: false,
               conversationHistory: [
                 ...prev.conversationHistory,
-                { role: "user", content: userMessage },
+                { role: "user", content: userMessage, ...(files.length ? { files } : {}) },
                 { role: "assistant", content: fullText },
               ],
               streamedText: "",
@@ -75,11 +84,14 @@ export function useSkillRunner() {
             setState((prev) => ({
               ...prev,
               streaming: false,
+              // What came before a break belongs to no answer; the next one starts clean.
+              streamedText: "",
               error: error.message,
             }));
           },
         }
       );
+      return answered;
     },
     [state.conversationHistory, org?.id, language]
   );

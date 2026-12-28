@@ -421,6 +421,9 @@ verify_jwt = true
 [functions.social-instagram-feed]
 verify_jwt = true
 
+[functions.skill-run]
+verify_jwt = true
+
 [functions.social-writer]
 verify_jwt = true
 

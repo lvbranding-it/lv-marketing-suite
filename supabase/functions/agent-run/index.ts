@@ -10,7 +10,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AiAccessError, requireAiUser, requireAiOrganization, requireAiProject } from "../_shared/ai-authorization.ts";
 import { LV_BRAND_IDENTITY_GUARDRAIL } from "../_shared/lv-brand-identity.ts";
 import { BOSS_IDENTITY } from "../_shared/boss-identity.ts";
-import { BOSS_DECLINED, BOSS_MODEL, bossHeaders, bossRequest, todayContext } from "../_shared/boss-model.ts";
+import { bossMessages, readFiles, readReferences, readTurns } from "../_shared/boss-files.ts";
+import { BOSS_DECLINED, BOSS_MODEL, bossHeaders, bossRequest, bossUsage, todayContext, type BossUsage } from "../_shared/boss-model.ts";
 import { NO_EM_DASHES, withoutEmDashes } from "../_shared/em-dash.ts";
 
 const CLAUDE_API_KEY  = Deno.env.get("CLAUDE_API_KEY")!;
@@ -88,53 +89,6 @@ const AGENTS: Record<string, { systemPrompt: string; requiredFields: string[] }>
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-// Content block types accepted by Claude API
-type TextBlock     = { type: "text"; text: string };
-type ImageBlock    = { type: "image"; source: { type: "base64"; media_type: string; data: string } };
-type DocumentBlock = { type: "document"; source: { type: "base64"; media_type: "application/pdf"; data: string } };
-type ContentBlock  = TextBlock | ImageBlock | DocumentBlock;
-
-interface AttachmentInput { name: string; type: string; data: string; }
-
-/**
- * Build the user-message content for the Claude API.
- * When attachments are present the content becomes an array of typed blocks;
- * otherwise it stays a plain string (cheaper, no wrapping overhead).
- */
-function buildUserContent(
-  text: string,
-  attachments: AttachmentInput[],
-): string | ContentBlock[] {
-  if (!attachments || attachments.length === 0) return text;
-
-  const blocks: ContentBlock[] = [];
-
-  for (const att of attachments) {
-    if (att.type.startsWith("image/")) {
-      blocks.push({
-        type:   "image",
-        source: { type: "base64", media_type: att.type, data: att.data },
-      });
-    } else if (att.type === "application/pdf") {
-      blocks.push({
-        type:   "document",
-        source: { type: "base64", media_type: "application/pdf", data: att.data },
-      });
-    } else {
-      // Plain text / CSV / JSON / Markdown: decode base64 and embed inline
-      let decoded = "";
-      try { decoded = atob(att.data); } catch { decoded = "[unreadable]"; }
-      blocks.push({
-        type: "text",
-        text: `[Attached file: ${att.name}]\n\`\`\`\n${decoded.slice(0, 50_000)}\n\`\`\``,
-      });
-    }
-  }
-
-  if (text.trim()) blocks.push({ type: "text", text });
-  return blocks;
-}
-
 /** Extract <SNAPSHOT_JSON>...</SNAPSHOT_JSON> from AI output */
 function extractSnapshot(text: string): Record<string, unknown> {
   const match = text.match(/<SNAPSHOT_JSON>([\s\S]*?)<\/SNAPSHOT_JSON>/i);
@@ -195,8 +149,9 @@ serve(async (req) => {
     languageControl?:    { language: string };
     mode?:               "create" | "revise";
     parentRunId?:        string;
-    conversationHistory?: { role: "user" | "assistant"; content: string }[];
-    attachments?:        AttachmentInput[];
+    conversationHistory?: unknown;
+    attachments?:        unknown;
+    referenceIds?:       unknown;
   };
 
   try {
@@ -207,12 +162,11 @@ serve(async (req) => {
 
   const {
     orgId, projectId, agentId, input, languageControl,
-    mode = "create", parentRunId, conversationHistory = [],
-    attachments = [],
+    mode = "create", parentRunId,
   } = body;
 
-  const hasAttachments = attachments.length > 0;
-  if (!orgId || !projectId || !agentId || (!input && !hasAttachments)) {
+  const attachments = readFiles(body.attachments);
+  if (!orgId || !projectId || !agentId || (!input && !attachments.length)) {
     return json({ error: "Missing required fields: orgId, projectId, agentId, and input or attachments" }, 400);
   }
 
@@ -256,7 +210,7 @@ serve(async (req) => {
   // ── Brand snapshot block (accumulated intel from previous agent runs) ───────
   const snapshotJson = JSON.stringify(currentSnapshot, null, 2);
   const snapshotBlock = Object.keys(currentSnapshot).length > 0
-    ? `\n\nBRAND SNAPSHOT (accumulated from previous agent runs):\n${snapshotJson.slice(0, CONTEXT_CHARS)}${snapshotJson.length > CONTEXT_CHARS ? "\n[...truncated]" : ""}`
+    ? `BRAND SNAPSHOT (accumulated from previous agent runs):\n${snapshotJson.slice(0, CONTEXT_CHARS)}${snapshotJson.length > CONTEXT_CHARS ? "\n[...truncated]" : ""}`
     : "";
 
   // Each agent is a role BOSS takes on; BOSS_IDENTITY says who is wearing it.
@@ -269,17 +223,16 @@ serve(async (req) => {
     `LANGUAGE CONTROL: ${lang}`,
     projectBlock,
     marketingBlock,
-    snapshotBlock,
     `\n\n${todayContext()}\n\n${NO_EM_DASHES}`,
   ].filter(Boolean).join("");
 
-  // Build messages; cap history at last 10 turns to keep context lean,
-  // then append the new user turn (which may contain file content blocks)
-  const trimmedHistory = conversationHistory.slice(-10);
-  const messages: { role: string; content: string | ContentBlock[] }[] = [
-    ...trimmedHistory,
-    { role: "user", content: buildUserContent(input, attachments) },
-  ];
+  // The last 10 turns are enough to go on. The snapshot changes with almost every
+  // run, so it goes with the new message: ahead of the files, it would make Claude
+  // read all of them again at full price.
+  const messages = bossMessages(
+    [...readTurns(body.conversationHistory), { role: "user", content: input ?? "", files: attachments }],
+    { keep: 11, latest: snapshotBlock, references: await readReferences(db, orgId, projectId, body.referenceIds) },
+  );
 
   // Create a pending run record
   const { data: runRecord, error: insertErr } = await db
@@ -289,7 +242,8 @@ serve(async (req) => {
       project_id:         projectId,
       agent_id:           agentId,
       agent_pack_version: AGENT_PACK_VER,
-      input:              { text: input },
+      // Names only: the history shows what was attached, the files are not kept.
+      input:              { text: input, ...(attachments.length ? { files: attachments.map((file) => file.name) } : {}) },
       mode,
       parent_run_id:      parentRunId ?? null,
       language_control:   { language: lang },
@@ -339,7 +293,7 @@ serve(async (req) => {
     const claudeData = await claudeRes.json() as {
       content: { type: string; text: string }[];
       stop_reason: string | null;
-      usage:   { input_tokens: number; output_tokens: number };
+      usage?:  BossUsage;
     };
     if (claudeData.stop_reason === "refusal") throw new Error(BOSS_DECLINED);
 
@@ -352,10 +306,9 @@ serve(async (req) => {
       outputFullText = `${outputFullText.replace(/<SNAPSHOT_JSON>(?![\s\S]*<\/SNAPSHOT_JSON>)[\s\S]*$/i, "").trimEnd()}\n\n_BOSS reached the length limit for one reply. Reply "continue" to get the rest._`;
     }
 
-    usage = {
-      input_tokens:  claudeData.usage?.input_tokens ?? 0,
-      output_tokens: claudeData.usage?.output_tokens ?? 0,
-    };
+    const { tokens, cents } = bossUsage(claudeData.usage);
+    const written = claudeData.usage?.output_tokens ?? 0;
+    usage = { input_tokens: tokens - written, output_tokens: written, cost_cents: cents };
   } catch (e) {
     const errMsg = e instanceof DOMException && e.name === "TimeoutError"
       ? "BOSS took too long to answer. Try again, or ask for a shorter piece."

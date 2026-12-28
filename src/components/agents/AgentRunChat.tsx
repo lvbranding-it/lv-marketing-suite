@@ -4,7 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Send, Loader2, Bot, User, Copy, RefreshCw, ChevronDown,
-  FileDown, FileText, Paperclip, X, FileIcon, FileType2, Presentation, Eraser,
+  FileDown, FileText, FileType2, Presentation, Eraser,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,53 +24,25 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { agents, getAgent, CATEGORY_LABELS, CATEGORY_COLORS, routeMessage } from "@/lib/agents";
-import { useRunAgent, useAgentRun, type RunResult, type Attachment } from "@/hooks/useAgentRuns";
+import { useRunAgent, useAgentRun, type RunResult } from "@/hooks/useAgentRuns";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import DiscoveryForm from "./DiscoveryForm";
 import QuickFieldChips from "./QuickFieldChips";
-
-/** Lightweight display record stored in chat history — no base64 data */
-interface MessageAttachment {
-  name:       string;
-  type:       string;
-  previewUrl?: string; // object URL for images
-}
+import { AttachButton, FileDrop, FileTiles } from "@/components/boss/BossFiles";
+import ReferenceBar from "@/components/boss/ReferenceBar";
+import { useBossFiles } from "@/hooks/useBossFiles";
+import { useReferenceChoice } from "@/hooks/useProjectReferences";
+import { MAX_FILES, type BossFile } from "../../../supabase/functions/_shared/boss-file-rules.ts";
 
 export interface ChatMessage {
   type:        "user" | "agent";
   content:     string;
   agentId?:    string;
   runResult?:  RunResult;
-  attachments?: MessageAttachment[];
+  files?:      BossFile[];
 }
-
-/** Full pending attachment including base64 data, kept only until sent */
-interface PendingAttachment extends Attachment {
-  previewUrl?: string;
-  size:        number;
-}
-
-const MAX_FILE_BYTES  = 5 * 1024 * 1024; // 5 MB per file
-const MAX_FILES       = 5;
-const ACCEPTED_TYPES  = [
-  "image/jpeg", "image/png", "image/gif", "image/webp",
-  "application/pdf",
-  "text/plain", "text/csv", "text/markdown",
-  "application/json",
-].join(",");
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload  = () => resolve((reader.result as string).split(",")[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-function isImage(type: string) { return type.startsWith("image/"); }
 
 interface Props {
   projectId:       string;
@@ -111,7 +83,7 @@ function RunLoader({ runId, onLoad }: { runId: string; onLoad: (msgs: ChatMessag
   useEffect(() => {
     if (!run) return;
     const msgs: ChatMessage[] = [];
-    if (run.input?.text) msgs.push({ type: "user", content: run.input.text });
+    if (run.input?.text) msgs.push({ type: "user", content: run.input.text, files: run.input.files?.map((name) => ({ name, type: "", data: "" })) });
     if (run.output_full_text) {
       msgs.push({
         type:      "agent",
@@ -455,44 +427,10 @@ export default function AgentRunChat({
   const [input,             setInput]           = useState("");
   const [messages,          setMessages]        = useState<ChatMessage[]>([]);
   const [projectAgentIds,   setProjectAgentIds] = useState<string[]>([]);
-  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const bottomRef  = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const runAgent   = useRunAgent();
-
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    if (!files.length) return;
-
-    const remaining = MAX_FILES - pendingAttachments.length;
-    const toProcess = files.slice(0, remaining);
-
-    const next: PendingAttachment[] = [];
-    for (const file of toProcess) {
-      if (file.size > MAX_FILE_BYTES) {
-        toast({ description: `"${file.name}" exceeds 5 MB and was skipped.`, variant: "destructive" });
-        continue;
-      }
-      try {
-        const data       = await fileToBase64(file);
-        const previewUrl = isImage(file.type) ? URL.createObjectURL(file) : undefined;
-        next.push({ name: file.name, type: file.type, data, previewUrl, size: file.size });
-      } catch {
-        toast({ description: `Could not read "${file.name}".`, variant: "destructive" });
-      }
-    }
-    setPendingAttachments((prev) => [...prev, ...next]);
-    // Reset input so the same file can be re-selected
-    e.target.value = "";
-  };
-
-  const removeAttachment = (idx: number) => {
-    setPendingAttachments((prev) => {
-      const removed = prev[idx];
-      if (removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
-      return prev.filter((_, i) => i !== idx);
-    });
-  };
+  const attached   = useBossFiles();
+  const choice     = useReferenceChoice(projectId);
 
   // Load historical agents used in this project
   useEffect(() => {
@@ -531,68 +469,53 @@ export default function AgentRunChat({
 
   const handleRunLoaded = (msgs: ChatMessage[]) => setMessages(msgs);
 
-  const handleSend = async (overrideText?: string) => {
-    const text       = (overrideText ?? input).trim();
-    const hasFiles   = pendingAttachments.length > 0;
-    if ((!text && !hasFiles) || runAgent.isPending) return;
-
-    const resolvedAgentId = agentId === "smart" ? routeMessage(text || "analyze file") : agentId;
-
-    const history: { role: "user" | "assistant"; content: string }[] = messages.map((m) => ({
-      role:    m.type === "user" ? "user" : "assistant",
-      content: m.content,
-    }));
-
-    // Build display info for the message bubble (no base64 data)
-    const displayAttachments: MessageAttachment[] = pendingAttachments.map(
-      ({ name, type, previewUrl }) => ({ name, type, previewUrl }),
-    );
-    // Default display text when only files are sent
-    const displayText = text || `Analyze the attached file${pendingAttachments.length > 1 ? "s" : ""}.`;
-
-    setMessages((prev) => [
-      ...prev,
-      { type: "user", content: displayText, attachments: displayAttachments },
-    ]);
-    setInput("");
-    // Keep a snapshot of attachments to send, then clear pending immediately
-    const attachmentsToSend: Attachment[] = pendingAttachments.map(
-      ({ name, type, data }) => ({ name, type, data }),
-    );
-    setPendingAttachments([]);
-
+  /** Asks BOSS. The conversation so far goes along, with its photos. */
+  const ask = async ({ earlier, content, files = [], ...request }: { earlier: ChatMessage[]; content: string; files?: BossFile[]; input: string; agentId: string; mode?: "revise"; parentRunId?: string }) => {
+    setMessages((prev) => [...prev, { type: "user", content, files }]);
     try {
       const result = await runAgent.mutateAsync({
         orgId,
         projectId,
-        agentId: resolvedAgentId,
-        input:   displayText,
+        ...request,
         languageControl: { language },
-        conversationHistory: history,
-        attachments: attachmentsToSend,
+        conversationHistory: earlier.map((message) => ({
+          role: message.type === "user" ? "user" : "assistant",
+          content: message.content,
+          // A run opened from the history has the names of its files, not the files.
+          files: message.files?.filter((file) => file.data),
+        })),
+        attachments: files,
+        referenceIds: choice.ids,
       });
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          type:      "agent",
-          content:   result.outputFullText,
-          agentId:   result.agentId,
-          runResult: result,
-        },
-      ]);
+      setMessages((prev) => [...prev, { type: "agent", content: result.outputFullText, agentId: result.agentId, runResult: result }]);
       onRunComplete(result);
+      return true;
     } catch (err) {
       toast({
-        title:       "BOSS couldn't finish this",
+        title: "BOSS couldn't finish this",
         description: err instanceof Error ? err.message : "Unknown error",
-        variant:     "destructive",
+        variant: "destructive",
       });
       setMessages((prev) => prev.slice(0, -1));
-      setInput(text);
-      // Restore pending attachments on failure
-      setPendingAttachments(pendingAttachments);
+      return false;
     }
+  };
+
+  const handleSend = async (overrideText?: string) => {
+    const text  = (overrideText ?? input).trim();
+    const files = attached.files;
+    if ((!text && !files.length) || runAgent.isPending || attached.preparing) return;
+
+    const content = text || `Analyze the attached file${files.length > 1 ? "s" : ""}.`;
+    setInput("");
+    attached.setFiles([]);
+    const answered = await ask({
+      earlier: messages, content, files, input: content,
+      agentId: agentId === "smart" ? routeMessage(text || "analyze file") : agentId,
+    });
+    if (answered) return;
+    setInput((typed) => typed || text);
+    attached.setFiles((added) => [...files, ...added].slice(0, MAX_FILES));
   };
 
   const handleDiscoverySubmit = (formattedAnswers: string) => {
@@ -616,48 +539,21 @@ export default function AgentRunChat({
   };
 
   const handleRevise = (msg: ChatMessage) => {
-    const feedback = window.prompt("Enter revision feedback:");
-    if (!feedback?.trim() || !msg.runResult) return;
-    const parentAgentId = msg.agentId ?? agentId;
-    const feedbackText = `Revise: ${feedback.trim()}`;
-
-    setMessages((prev) => [...prev, { type: "user", content: feedbackText }]);
-
-    (async () => {
-      try {
-        const result = await runAgent.mutateAsync({
-          orgId,
-          projectId,
-          agentId: parentAgentId === "smart" ? "brief_strategy_deliverables_v1" : parentAgentId,
-          input:   feedback.trim(),
-          languageControl: { language },
-          mode:    "revise",
-        });
-        setMessages((prev) => [
-          ...prev,
-          {
-            type:      "agent",
-            content:   result.outputFullText,
-            agentId:   result.agentId,
-            runResult: result,
-          },
-        ]);
-        onRunComplete(result);
-      } catch (err) {
-        toast({
-          title: "Revise failed",
-          description: err instanceof Error ? err.message : "Unknown error",
-          variant: "destructive",
-        });
-        setMessages((prev) => prev.slice(0, -1));
-      }
-    })();
+    const feedback = window.prompt("Enter revision feedback:")?.trim();
+    if (!feedback || !msg.runResult || runAgent.isPending) return;
+    // Up to the answer being revised, so "make it shorter" is about that one.
+    void ask({
+      earlier: messages.slice(0, messages.indexOf(msg) + 1), content: `Revise: ${feedback}`,
+      input: `Revise your last answer with this feedback, and send the whole revised version: ${feedback}`,
+      agentId: !msg.agentId || msg.agentId === "smart" ? "brief_strategy_deliverables_v1" : msg.agentId,
+      mode: "revise", parentRunId: msg.runResult.runId,
+    });
   };
 
   const currentAgent = getAgent(agentId);
 
   return (
-    <div className="flex flex-col h-full">
+    <FileDrop onFiles={attached.add} disabled={runAgent.isPending} className="flex flex-col h-full">
       {/* Load run from history */}
       {loadRunId && <RunLoader runId={loadRunId} onLoad={handleRunLoaded} />}
 
@@ -810,33 +706,7 @@ export default function AgentRunChat({
                 <div key={i} className="flex justify-end">
                   <div className="flex items-start gap-2 max-w-[88%] sm:max-w-[80%]">
                     <div className="flex flex-col gap-1.5">
-                      {/* Attachment thumbnails */}
-                      {msg.attachments && msg.attachments.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 justify-end">
-                          {msg.attachments.map((att, ai) => (
-                            <div
-                              key={ai}
-                              className="flex items-center gap-1 rounded-lg overflow-hidden border border-rose-300 bg-rose-50 text-rose-700 text-[11px]"
-                            >
-                              {att.previewUrl ? (
-                                <img
-                                  src={att.previewUrl}
-                                  alt={att.name}
-                                  className="h-14 w-14 object-cover"
-                                />
-                              ) : (
-                                <div className="flex items-center gap-1 px-2 py-1">
-                                  <FileIcon size={13} />
-                                  <span className="max-w-[120px] truncate font-medium">{att.name}</span>
-                                </div>
-                              )}
-                              {att.previewUrl && (
-                                <span className="px-1.5 py-1 max-w-[90px] truncate font-medium">{att.name}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <FileTiles files={msg.files ?? []} className="justify-end" />
                       <ChatMessageText role="user" content={msg.content} />
                     </div>
                     <div className="shrink-0 w-7 h-7 bg-muted rounded-full hidden sm:flex items-center justify-center mt-0.5">
@@ -1001,55 +871,11 @@ export default function AgentRunChat({
             />
           )}
 
-          {/* Pending attachment chips */}
-          {pendingAttachments.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {pendingAttachments.map((att, i) => (
-                <div
-                  key={i}
-                  className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 pr-1 overflow-hidden text-[11px] text-gray-700"
-                >
-                  {att.previewUrl ? (
-                    <img src={att.previewUrl} alt={att.name} className="h-8 w-8 object-cover shrink-0" />
-                  ) : (
-                    <div className="flex items-center justify-center w-8 h-8 bg-gray-100 shrink-0">
-                      <FileIcon size={13} className="text-gray-500" />
-                    </div>
-                  )}
-                  <span className="max-w-[140px] truncate font-medium">{att.name}</span>
-                  <button
-                    onClick={() => removeAttachment(i)}
-                    className="ml-0.5 p-0.5 rounded hover:bg-gray-200 text-gray-400 hover:text-gray-600 transition-colors"
-                  >
-                    <X size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Hidden file input */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept={ACCEPTED_TYPES}
-            className="hidden"
-            onChange={handleFileSelect}
-          />
+          <ReferenceBar projectId={projectId} choice={choice} className="mb-2" />
+          <FileTiles files={attached.files} onRemove={attached.remove} className="mb-2" />
 
           <div className="flex gap-2 items-end">
-            {/* Attach button */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={runAgent.isPending || pendingAttachments.length >= MAX_FILES}
-              title="Attach file (images, PDF or text, max 5 MB each)"
-              aria-label="Attach file"
-              className="shrink-0 h-11 w-11 md:h-9 md:w-9 flex items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Paperclip size={16} />
-            </button>
+            <AttachButton onFiles={attached.add} preparing={attached.preparing} disabled={runAgent.isPending || attached.full} />
 
             {/* The textarea's own 16px on a phone: below that an iPhone zooms
                 the page in on focus and the Send button slides off screen. */}
@@ -1058,7 +884,7 @@ export default function AgentRunChat({
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={
-                pendingAttachments.length > 0
+                attached.files.length > 0
                   ? "Add a message about the file(s)… (optional)"
                   : "Type your input…"
               }
@@ -1067,7 +893,7 @@ export default function AgentRunChat({
             />
             <Button
               onClick={() => handleSend()}
-              disabled={(!input.trim() && pendingAttachments.length === 0) || runAgent.isPending}
+              disabled={(!input.trim() && !attached.files.length) || runAgent.isPending || attached.preparing}
               size="sm"
               aria-label="Send"
               className="shrink-0 h-11 w-11 p-0 md:h-9 md:w-auto md:px-3 gap-1.5"
@@ -1080,10 +906,10 @@ export default function AgentRunChat({
             </Button>
           </div>
           <p className="hidden md:block text-[10px] text-muted-foreground mt-1">
-            Enter to send · Shift+Enter for new line · Attach images, PDFs or text files (max 5 MB each)
+            Enter to send · Shift+Enter for new line · Drop or paste photos, PDFs or text files
           </p>
         </div>
       </div>
-    </div>
+    </FileDrop>
   );
 }

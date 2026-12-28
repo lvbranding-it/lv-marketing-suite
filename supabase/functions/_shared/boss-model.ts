@@ -46,3 +46,17 @@ export function todayContext(now = new Date()) {
 Today is ${today} (Houston time). Work out every date, year, season, deadline and calendar from it, including "this year", "next month" and "recent".
 What you learned in training ends before today, so the latest year you remember is not the current one. Saved notes, briefs and earlier replies in this conversation can also carry an older date: read it as when they were written. When something may have changed since then, such as a platform's features, prices, statistics or trends, say it needs checking instead of presenting it as current.`;
 }
+
+export interface BossUsage { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
+
+/** What a request cost, for the usage ledger. Keeping text in the cache costs a quarter more; reading it back, a twentieth. */
+export function bossUsage(usage: BossUsage = {}) {
+  const input = usage.input_tokens ?? 0;
+  const stored = usage.cache_creation_input_tokens ?? 0;
+  const reused = usage.cache_read_input_tokens ?? 0;
+  const output = usage.output_tokens ?? 0;
+  return {
+    tokens: input + stored + reused + output,
+    cents: Math.ceil(((input + stored * 1.25 + reused * 0.05) * BOSS_PRICE.input + output * BOSS_PRICE.output) / 1_000_000),
+  };
+}

@@ -14,7 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useSkillRunner } from "@/hooks/useSkillRunner";
+import { useBossFiles } from "@/hooks/useBossFiles";
+import { useReferenceChoice } from "@/hooks/useProjectReferences";
 import { useProjects } from "@/hooks/useProjects";
+import { AttachButton, FileDrop, FileTiles } from "@/components/boss/BossFiles";
+import ReferenceBar from "@/components/boss/ReferenceBar";
 import { useSaveSkillOutput } from "@/hooks/useSkillOutputs";
 import { useOrg } from "@/hooks/useOrg";
 import { useAuth } from "@/hooks/useAuth";
@@ -30,6 +34,7 @@ import type { Project } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 import SaveOutputDialog from "./SaveOutputDialog";
 import SkillIcon from "./SkillIcon";
+import { MAX_FILES } from "../../../supabase/functions/_shared/boss-file-rules.ts";
 import { useToast } from "@/hooks/use-toast";
 
 interface SkillRunnerProps {
@@ -80,6 +85,19 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
     (p) => p.id === selectedProjectId
   );
   const selectedBranchId = selectedProject?.branch_id ?? null;
+  const attached = useBossFiles();
+  const choice = useReferenceChoice(selectedProject?.id);
+
+  /** Runs with what is attached, and gives it back if BOSS did not answer. */
+  const send = async (message: string) => {
+    const files = attached.files;
+    attached.setFiles([]);
+    const answered = await run(message, skill, getMarketingContext(), selectedBranchId, {
+      files, projectId: selectedProject?.id, referenceIds: choice.ids,
+    });
+    if (!answered) attached.setFiles((added) => [...files, ...added].slice(0, MAX_FILES));
+    return answered;
+  };
 
   // Auto-scroll output
   useEffect(() => {
@@ -113,19 +131,20 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
     const message = buildUserMessage(values);
     setInputDataToSave(stringValues);
     setMobilePane("output");
-    await run(message, skill, getMarketingContext(), selectedBranchId);
+    await send(message);
   };
 
   const handleNewRun = () => {
     reset();
+    attached.setFiles([]);
     setMobilePane("form");
   };
 
   const handleFollowUp = async () => {
-    if (!followUp.trim() || streaming) return;
+    if (!followUp.trim() || streaming || attached.preparing) return;
     const message = followUp.trim();
     setFollowUp("");
-    await run(message, skill, getMarketingContext(), selectedBranchId);
+    if (!(await send(message))) setFollowUp((typed) => typed || message);
   };
 
   const handleCopy = () => {
@@ -169,7 +188,7 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
   const hasOutput = conversationHistory.length > 0 || streaming;
 
   return (
-    <div className="flex flex-col lg:flex-row h-full min-h-0 gap-0">
+    <FileDrop onFiles={attached.add} disabled={streaming} className="flex flex-col lg:flex-row h-full min-h-0 gap-0">
       {/* ── Left Panel: Context Form ─────────────────────────────────────── */}
       {/* On a phone the form takes the whole screen, so the Run button is not
           buried in a strip at the top; the result replaces it once it starts. */}
@@ -242,6 +261,7 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
                 {t("skills.contextWillBeUsed")}
               </p>
             )}
+            {selectedProject && <ReferenceBar projectId={selectedProject.id} choice={choice} className="pt-1" />}
           </div>
 
           {/* Context form fields */}
@@ -300,12 +320,19 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
             );
             })}
 
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">{t("boss.photosOptional")}</Label>
+              <AttachButton label={t("boss.attach")} onFiles={attached.add} preparing={attached.preparing} disabled={streaming || attached.full} className="w-full" />
+              <FileTiles files={attached.files} onRemove={attached.remove} />
+              <p className="text-[11px] text-muted-foreground">{t("boss.photosHelp")}</p>
+            </div>
+
             {/* Pinned to the bottom of the panel, so a long form never hides it. */}
             <div className="sticky bottom-0 -mx-3 sm:-mx-4 border-t border-border bg-background/95 px-3 sm:px-4 py-3 backdrop-blur">
               <Button
                 type="submit"
                 className="w-full h-11 md:h-10"
-                disabled={streaming}
+                disabled={streaming || attached.preparing}
               >
                 {streaming ? (
                   <>
@@ -352,11 +379,14 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
                 {conversationHistory.map((msg, i) => (
                   <div key={i} className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}>
                     {msg.role === "user" ? (
-                      <div className="bg-primary text-primary-foreground rounded-xl px-4 py-2.5 max-w-[90%] sm:max-w-[80%] text-sm whitespace-pre-wrap shadow-sm">
+                      <div className="flex max-w-[90%] flex-col items-end gap-1.5 sm:max-w-[80%]">
+                      <FileTiles files={msg.files ?? []} className="justify-end" />
+                      <div className="bg-primary text-primary-foreground rounded-xl px-4 py-2.5 text-sm whitespace-pre-wrap shadow-sm">
                         {/* The form sends "**Label:** value" lines; show the labels bold, not starred. */}
                         {msg.content.split(/\*\*(.+?)\*\*/g).map((part, j) =>
                           j % 2 === 1 ? <strong key={j} className="font-semibold">{part}</strong> : part,
                         )}
+                      </div>
                       </div>
                     ) : (
                       <div className="bg-card border border-border rounded-xl px-5 py-4 max-w-[92%] shadow-sm w-full">
@@ -430,8 +460,10 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
               {/* Follow-up input */}
               {/* Send sits beside the box at every width; stacked under it on a
                   phone, it ended up below the bottom of the screen. */}
+              {conversationHistory.length > 0 && <FileTiles files={attached.files} onRemove={attached.remove} />}
               {conversationHistory.length > 0 && (
                 <div className="flex items-end gap-2">
+                  <AttachButton onFiles={attached.add} preparing={attached.preparing} disabled={streaming || attached.full} />
                   <Textarea
                     value={followUp}
                     onChange={(e) => setFollowUp(e.target.value)}
@@ -448,7 +480,7 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
                   <Button
                     size="icon"
                     onClick={handleFollowUp}
-                    disabled={!followUp.trim() || streaming}
+                    disabled={!followUp.trim() || streaming || attached.preparing}
                     aria-label={t("skills.sendFollowUp")}
                     className="shrink-0 h-11 w-11 md:h-9 md:w-9"
                   >
@@ -468,6 +500,6 @@ export default function SkillRunner({ skill }: SkillRunnerProps) {
         defaultTitle={`${localizedSkill.name} - ${new Date().toLocaleDateString()}`}
         saving={saveOutput.isPending}
       />
-    </div>
+    </FileDrop>
   );
 }

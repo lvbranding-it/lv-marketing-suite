@@ -6,6 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { SocialAccount } from "@/hooks/useSocialPublisher";
+import ReferenceBar from "@/components/boss/ReferenceBar";
+import { useReferenceChoice } from "@/hooks/useProjectReferences";
 import { useLinkBrandProject, useWriteCaptions, useWriterProjects } from "@/hooks/useSocialWriter";
 import { visionImage } from "@/lib/creative-canvas/vision-image";
 import { socialBrands } from "@/lib/socialBrands";
@@ -74,6 +76,7 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
   const others = brand ? brands.filter((item) => item !== brand && selected.some((account) => item.accountIds.includes(account.id))) : [];
   const projectId = accounts.find((account) => brand?.accountIds.includes(account.id) && account.project_id)?.project_id ?? null;
   const project = projects.data?.find((item) => item.id === projectId);
+  const choice = useReferenceChoice(open ? projectId : null);
 
   const video = media.some((item) => item.kind === "video");
   const pictures = media.flatMap((item) => (item.kind === "image" ? [item.url] : item.poster ? [item.poster] : [])).slice(0, MAX_PICTURES);
@@ -93,7 +96,7 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
         return ready;
       })).catch(() => { shrunk.current.clear(); throw new Error("One of the pictures could not be read. Remove it and try again."); });
       const reply = await write.mutateAsync({
-        account_ids: selected.map((account) => account.id), brief, goal, language, formats, images, video,
+        account_ids: selected.map((account) => account.id), brief, goal, language, formats, images, video, reference_ids: choice.ids,
         ...(change ? { change: { instruction: change, current } } : {}),
       });
       if (!mounted.current) return;
@@ -166,6 +169,7 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
                   : "An administrator can link one. Until then, BOSS follows the brand's recent captions."}
             </p>
           </div>
+          {projectId && <ReferenceBar projectId={projectId} choice={choice} />}
           {others.length > 0 && <p className="text-xs text-amber-700">This post also goes to {others.map((item) => item.name).join(" and ")}. BOSS writes as {brand.name}.</p>}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" disabled={working !== null || (!brief.trim() && !pictures.length)} onClick={() => void run("write")}>
