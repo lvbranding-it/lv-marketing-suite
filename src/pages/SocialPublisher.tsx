@@ -45,6 +45,9 @@ import CreativeBoard from "@/components/social/CreativeBoard";
 import EditorialCalendar from "@/components/social/EditorialCalendar";
 import { CategorySelect, CategoryBadge } from "@/components/social/SocialCategorySelect";
 import SocialPostPreview from "@/components/social/SocialPostPreview";
+import MasterPlanner from "@/components/social/planner/MasterPlanner";
+import { useLinkPiece } from "@/hooks/useMasterPlanner";
+import { draftFromPiece } from "@/lib/planner/plan";
 import ComposerMediaPicker from "@/components/social/ComposerMediaPicker";
 import CoverPicker, { useFileUrl } from "@/components/social/CoverPicker";
 import { useMediaPreviews } from "@/hooks/useMediaPreviews";
@@ -129,10 +132,16 @@ function VariantPreview({ variant, compact = false }: { variant: SocialVariant; 
   );
 }
 
-function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, canLinkProjects = false, editing = null }: {
+interface PlannedStart { pieceId: string; draft: Partial<ComposerDraft>; schedule: boolean }
+
+function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, canLinkProjects = false, editing = null, starting = null, onCreated }: {
   open: boolean; onOpenChange: (open: boolean) => void; accounts: SocialAccount[]; timezone: string; approvalRequired: boolean; canSchedule?: boolean; canLinkProjects?: boolean;
   /** A post to edit; without one, the composer makes a new post. */
   editing?: SocialPost | null;
+  /** A piece of the Master Planner to make a new post from. */
+  starting?: PlannedStart | null;
+  /** The new post, once it is saved. */
+  onCreated?: (postId: string) => void;
 }) {
   const { org } = useOrg();
   const { toast } = useToast();
@@ -181,21 +190,28 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     // post that was opened for editing and closed.
     setSchedule(false);
     setErrors([]);
+    if (starting) {
+      setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), ...starting.draft, timezone });
+      setSchedule(starting.schedule && canSchedule && !approvalRequired);
+      return;
+    }
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) setDraft({ ...EMPTY_DRAFT, ...JSON.parse(saved), files: [], cover: null, timezone });
       else setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone });
     } catch { setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone }); }
-  }, [open, storageKey, timezone, editing]);
-  // The unsaved new post is kept between visits; an edit is not, so it never
-  // overwrites that draft.
+    // Filled once each time it opens, like an edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, storageKey, timezone, editing, starting?.pieceId]);
+  // The unsaved new post is kept between visits; an edit or a planned piece is
+  // not, so it never overwrites that draft.
   useEffect(() => {
-    if (!open || editing) return;
+    if (!open || editing || starting) return;
     const timer = window.setTimeout(() => {
       localStorage.setItem(storageKey, JSON.stringify({ ...draft, files: [], cover: null }));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [draft, open, storageKey, editing]);
+  }, [draft, open, storageKey, editing, starting]);
 
   const selected = accounts.filter((account) => draft.accountIds.includes(account.id));
   const formats = Object.fromEntries(selected.map((account) => [account.platform, account.platform === "facebook" ? draft.facebookFormat : draft.instagramFormat]));
@@ -226,7 +242,8 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     uploadStop.current = stop;
     try {
       const saved = await createPost.mutateAsync({ draft, schedule, postId: editing?.id, signal: stop.signal, onUpload: setUploadShare });
-      if (!editing) localStorage.removeItem(storageKey);
+      if (!editing && !starting) localStorage.removeItem(storageKey);
+      if (!editing) onCreated?.(saved.id);
       setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone });
       setErrors([]);
       onOpenChange(false);
@@ -504,6 +521,8 @@ export default function SocialPublisher() {
   const actions = useSocialAction();
   const [composerOpen, setComposerOpen] = useState(false);
   const [editPost, setEditPost] = useState<SocialPost | null>(null);
+  const [planned, setPlanned] = useState<PlannedStart | null>(null);
+  const linkPiece = useLinkPiece();
   const [schedulePost, setSchedulePost] = useState<SocialPost | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all");
@@ -576,12 +595,15 @@ export default function SocialPublisher() {
 
   return <AppShell><div className="flex min-h-full flex-col bg-muted/20"><Header title="Social Publisher" subtitle="Plan once. Adapt each message. Publish with control." actions={<Button onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create post</Button>} /><main className="flex-1 space-y-6 p-4 sm:p-6">
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Scheduled" value={counts.scheduled} detail="Queued across all channels" /><Metric label="Awaiting review" value={counts.review} detail="Ready for an approver" /><Metric label="Published" value={counts.published} detail="Completed publishing sets" tone="green" /><Metric label="Needs attention" value={counts.attention} detail="Failures or reconnects" tone={counts.attention ? "red" : "default"} /></div>
-    <Tabs value={tab} onValueChange={setTab} className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="calendar">Calendar</TabsTrigger><TabsTrigger value="board">Creative Board</TabsTrigger><TabsTrigger value="operations">Operations</TabsTrigger><TabsTrigger value="connections">Connections</TabsTrigger></TabsList>{["content", "calendar"].includes(tab) && <div className="flex gap-2"><Select value={channelFilter} onValueChange={setChannelFilter}><SelectTrigger className="w-36 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="facebook">Facebook</SelectItem><SelectItem value="instagram">Instagram</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-40 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="in_review">In review</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Published</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select></div>}</div>
+    <Tabs value={tab} onValueChange={setTab} className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="calendar">Calendar</TabsTrigger><TabsTrigger value="board">Creative Board</TabsTrigger><TabsTrigger value="planner">Master Planner</TabsTrigger><TabsTrigger value="operations">Operations</TabsTrigger><TabsTrigger value="connections">Connections</TabsTrigger></TabsList>{["content", "calendar"].includes(tab) && <div className="flex gap-2"><Select value={channelFilter} onValueChange={setChannelFilter}><SelectTrigger className="w-36 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="facebook">Facebook</SelectItem><SelectItem value="instagram">Instagram</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-40 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="in_review">In review</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Published</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select></div>}</div>
       <TabsContent value="content" className="space-y-3"><BrandChips brands={brands} value={brandKey} onChange={setBrandKey} count={(item) => filtered.filter((post) => forBrand(post, item)).length} countLabel="Posts" />{!data.isLoading && content.length > 0 && pagination}<div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{data.isLoading ? <div className="col-span-full grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : content.length ? visiblePosts.map((post) => <PostCard key={post.id} post={post} canApprove={isManagerOrAbove} canSchedule={isManagerOrAbove && (!value?.settings?.approval_required || post.workflow_status === "approved")} onAction={(action) => run(actions.transition.mutateAsync({ postId: post.id, action }), action === "approve" ? "Post approved." : action === "submit" ? "Post submitted for review." : action === "cancel" ? "Post canceled." : "Changes requested.")} onDuplicate={() => run(actions.duplicate.mutateAsync(post), "Draft duplicated.")} onSchedule={() => setSchedulePost(post)} onRetry={(jobId) => run(actions.retry.mutateAsync(jobId), "Failed channel processed again.")} onEdit={() => setEditPost(post)} />) : <div className="col-span-full rounded-2xl border border-dashed bg-background p-12 text-center"><Sparkles className="mx-auto h-9 w-9 text-muted-foreground/50" /><h3 className="mt-4 font-semibold">{posts.length ? "No matching posts" : "Your content calendar starts here"}</h3><p className="mt-2 text-sm text-muted-foreground">{posts.length ? "Try another brand, channel or status to find your content." : "Create separate Facebook and Instagram versions under one post."}</p>{posts.length ? <Button variant="outline" className="mt-5" onClick={() => { setChannelFilter("all"); setStatusFilter("all"); setBrandKey("all"); }}>Clear filters</Button> : <Button className="mt-5" onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create first post</Button>}</div>}</div>{!data.isLoading && content.length > pageSize && pagination}</TabsContent>
       <TabsContent value="calendar"><EditorialCalendar posts={filtered} brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} /></TabsContent>
       <TabsContent value="board">{data.isLoading ? <div className="grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : <CreativeBoard posts={posts} accounts={value?.accounts || []} brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} />}</TabsContent>
+      <TabsContent value="planner">{data.isLoading ? <div className="grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : <MasterPlanner brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} accounts={value?.accounts || []} posts={posts} timezone={timezone} canManage={isManagerOrAbove} canLinkProjects={isAdmin} onOpenPost={setEditPost}
+        onCreatePost={(piece, plan, item) => setPlanned({ pieceId: piece.id, ...draftFromPiece(piece, plan, (value?.accounts || []).filter((account) => account.is_selected && account.status === "active" && item.accountIds.includes(account.id)), timezone) })} />}</TabsContent>
       <TabsContent value="operations"><div className="grid gap-4 lg:grid-cols-[1.2fr_.8fr]"><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Publishing jobs</CardTitle></CardHeader><CardContent className="space-y-2">{posts.flatMap((post) => post.social_post_variants.flatMap((variant) => (variant.social_publish_jobs || []).map((job) => ({ post, variant, job })))).sort((a, b) => b.job.id.localeCompare(a.job.id)).map(({ post, variant, job }) => <div key={job.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><PlatformIcon platform={variant.platform} className="h-5 w-5" /><div><p className="text-sm font-medium">{post.title}</p><p className="text-xs text-muted-foreground">Attempt {job.attempt_count} · <span className="capitalize">{job.status}</span></p></div></div>{job.status === "failed" && isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => run(actions.retry.mutateAsync(job.id), "Channel retried.")}><RotateCcw className="mr-2 h-3.5 w-3.5" />Retry</Button>}</div>)}{!posts.some((post) => post.social_post_variants.some((variant) => variant.social_publish_jobs?.length)) && <p className="py-10 text-center text-sm text-muted-foreground">No publishing jobs yet.</p>}</CardContent></Card><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Recent activity</CardTitle></CardHeader><CardContent className="space-y-4">{(value?.activity || []).map((event: any) => <div key={event.id} className="flex gap-3"><div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" /><div><p className="text-sm font-medium capitalize">{String(event.action).replaceAll("_", " ")}</p><p className="text-xs text-muted-foreground">{format(new Date(event.created_at), "MMM d, h:mm a")}</p></div></div>)}{!value?.activity?.length && <p className="text-sm text-muted-foreground">Activity appears here as your team works.</p>}</CardContent></Card></div></TabsContent>
       <TabsContent value="connections"><ConnectionsPanel accounts={value?.accounts || []} connection={value?.connection} canManage={isAdmin} approvalRequired={value?.settings?.approval_required || false} onApprovalChange={setApprovalRequired} onAccountSelection={(accountId, selected) => run(actions.selectAccount.mutateAsync({ accountId, selected }), selected ? "Destination enabled." : "Destination disabled.")} busy={actions.connect.isPending || actions.sync.isPending || actions.disconnect.isPending} onConnect={() => run(actions.connect.mutateAsync(), "Opening Meta authorization…")} onSync={() => run(actions.sync.mutateAsync(), "Meta accounts synchronized.")} onDisconnect={() => run(actions.disconnect.mutateAsync(), "Meta disconnected.")} /></TabsContent>
     </Tabs>
-  </main></div><ComposerDialog open={composerOpen || !!editPost} onOpenChange={(open) => { setComposerOpen(open && !editPost); if (!open) setEditPost(null); }} editing={editPost} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} canLinkProjects={isAdmin} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
+  </main></div><ComposerDialog open={composerOpen || !!editPost || !!planned} onOpenChange={(open) => { setComposerOpen(open && !editPost && !planned); if (!open) { setEditPost(null); setPlanned(null); } }} editing={editPost} starting={planned}
+    onCreated={(postId) => { if (planned) linkPiece.mutateAsync({ pieceId: planned.pieceId, postId }).catch((error) => toast({ variant: "destructive", title: "The post was saved, but not linked to its plan", description: error instanceof Error ? error.message : undefined })); }} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} canLinkProjects={isAdmin} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
 }

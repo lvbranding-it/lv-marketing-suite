@@ -133,7 +133,8 @@ How to write it
 const PLATFORM_NAME = { facebook: "Facebook", instagram: "Instagram" };
 const FORMAT_NAME: Record<string, string> = { text: "text only", link: "link post", image: "single picture", video: "video", carousel: "carousel", reel: "Reel" };
 
-function brandText(brand: WriterBrand) {
+/** The brand as BOSS reads it, in the composer and in the Master Planner. */
+export function brandText(brand: WriterBrand) {
   return [
     `# The brand\n${brand.name}\n${brand.accounts.map((account) => `${PLATFORM_NAME[account.platform]}: ${account.name}`).join("\n")}`,
     brand.project?.strategy

@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as authorization from "./ai-authorization";
 import * as bossFiles from "./boss-files";
 import * as bossModel from "./boss-model";
 import * as writer from "./social-writer";
+import { loadSource } from "./test-source";
 
 const org = "11111111-1111-4111-8111-111111111111";
 const page = "22222222-2222-4222-8222-222222222222";
@@ -146,16 +145,13 @@ describe("the endpoint", () => {
     };
     const provider = vi.fn(async (_url: string, _init: RequestInit) => claude());
     let handler!: (request: Request) => Promise<Response>;
-    const source = readFileSync(new URL("../social-writer/index.ts", import.meta.url), "utf8");
-    const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     const modules: Record<string, unknown> = {
       "http/server": { serve: (fn: typeof handler) => { handler = fn; } }, "supabase-js": { createClient: () => db },
       "ai-authorization": authorization, "boss-files": bossFiles, "boss-model": bossModel, "social-writer": writer,
       "social-meta": { decryptSocialToken: async () => "token", graphRequest: graph },
     };
-    new Function("require", "exports", "Deno", "fetch", outputText)(
-      (id: string) => modules[Object.keys(modules).find((name) => id.includes(name))!], {}, { env: { get: () => "configured" } }, provider,
-    );
+    modules["social-brand"] = loadSource("./social-brand.ts", modules);
+    loadSource("../social-writer/index.ts", modules, provider);
     const call = async (payload: object = body) => {
       const response = await handler(new Request("https://example.test", { method: "POST", headers: { Authorization: "Bearer token" }, body: JSON.stringify(payload) }));
       return { status: response.status, data: await response.json() };

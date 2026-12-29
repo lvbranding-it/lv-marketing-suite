@@ -8,10 +8,11 @@ import { Textarea } from "@/components/ui/textarea";
 import type { SocialAccount } from "@/hooks/useSocialPublisher";
 import ReferenceBar from "@/components/boss/ReferenceBar";
 import { useReferenceChoice } from "@/hooks/useProjectReferences";
-import { useLinkBrandProject, useWriteCaptions, useWriterProjects } from "@/hooks/useSocialWriter";
+import { useWriteCaptions } from "@/hooks/useSocialWriter";
 import { visionImage } from "@/lib/creative-canvas/vision-image";
 import { socialBrands } from "@/lib/socialBrands";
 import type { SocialPlatform } from "@/lib/socialPublisher";
+import BrandProjectSelect from "@/components/social/BrandProjectSelect";
 import type { PreviewMedia } from "@/components/social/SocialPostPreview";
 import type { WriterGoal, WriterLanguage } from "../../../supabase/functions/_shared/social-writer.ts";
 
@@ -28,7 +29,6 @@ const CHANGES = [
   { label: "Stronger hook", instruction: "Rewrite the first line so it stops the right person. Keep the rest, adjusting only what no longer follows from it." },
   { label: "Another version", instruction: "Write a different version: another angle, another opening and another structure, with the same facts and goal." },
 ];
-const NO_PROJECT = "none";
 const MAX_PICTURES = 10;
 
 /** The composer's text that BOSS fills in. */
@@ -59,8 +59,6 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
   const [error, setError] = useState("");
   const [working, setWorking] = useState<string | null>(null);
   const write = useWriteCaptions();
-  const link = useLinkBrandProject();
-  const projects = useWriterProjects(open);
 
   // The text as it is when BOSS answers, and whether the composer is still open:
   // an answer for a post that was closed must not land in the next one.
@@ -75,7 +73,6 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
   const brand = brands.find((item) => item.accountIds.includes(selected[0]?.id));
   const others = brand ? brands.filter((item) => item !== brand && selected.some((account) => item.accountIds.includes(account.id))) : [];
   const projectId = accounts.find((account) => brand?.accountIds.includes(account.id) && account.project_id)?.project_id ?? null;
-  const project = projects.data?.find((item) => item.id === projectId);
   const choice = useReferenceChoice(open ? projectId : null);
 
   const video = media.some((item) => item.kind === "video");
@@ -120,13 +117,6 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
     setHistory((items) => items.slice(0, -1));
     setNote("");
   };
-  const chooseProject = async (id: string) => {
-    if (!brand) return;
-    setError("");
-    try { await link.mutateAsync({ accountIds: brand.accountIds, projectId: id === NO_PROJECT ? null : id }); }
-    catch (problem) { if (mounted.current) setError(problem instanceof Error ? problem.message : "The client project could not be linked."); }
-  };
-
   return (
     <section aria-label="Write with BOSS" className="rounded-xl border border-primary/30 bg-primary/5">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -152,23 +142,7 @@ export default function CaptionWriter({ selected, accounts, formats, media, valu
             <div className="space-y-1.5"><Label htmlFor="writer-goal" className="text-xs">Goal</Label><Select value={goal} onValueChange={(next) => setGoal(next as WriterGoal)}><SelectTrigger id="writer-goal" className="bg-background"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(GOALS).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent></Select></div>
             <div className="space-y-1.5"><Label htmlFor="writer-language" className="text-xs">Language</Label><Select value={language} onValueChange={(next) => setLanguage(next as WriterLanguage)}><SelectTrigger id="writer-language" className="bg-background"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(LANGUAGES).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent></Select></div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="writer-project" className="text-xs">Client project for {brand.name}</Label>
-            {canLink ? (
-              <Select value={projectId ?? NO_PROJECT} onValueChange={(id) => void chooseProject(id)} disabled={link.isPending || projects.isLoading}>
-                <SelectTrigger id="writer-project" className="bg-background"><SelectValue placeholder="Loading projects…" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_PROJECT}>None</SelectItem>
-                  {projects.data?.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}{item.hasStrategy ? "" : " (no strategy document yet)"}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            ) : <p id="writer-project" className="text-sm">{project?.name ?? (projectId ? "Linked" : "None")}</p>}
-            <p className="text-[11px] text-muted-foreground">
-              {projectId ? "BOSS reads its strategy document and the brand's recent captions. Remembered for this brand."
-                : canLink ? "Choose it once and BOSS will know the brand's strategy. Until then, it follows the recent captions."
-                  : "An administrator can link one. Until then, BOSS follows the brand's recent captions."}
-            </p>
-          </div>
+          <BrandProjectSelect id="writer-project" brand={brand} projectId={projectId} canLink={canLink} />
           {projectId && <ReferenceBar projectId={projectId} choice={choice} />}
           {others.length > 0 && <p className="text-xs text-amber-700">This post also goes to {others.map((item) => item.name).join(" and ")}. BOSS writes as {brand.name}.</p>}
           <div className="flex flex-wrap items-center gap-2">

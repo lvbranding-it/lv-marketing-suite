@@ -427,6 +427,9 @@ verify_jwt = true
 [functions.social-writer]
 verify_jwt = true
 
+[functions.social-planner]
+verify_jwt = true
+
 [functions.social-meta-oauth]
 # Meta redirects do not include the user's Supabase JWT. Start/sync/disconnect
 # authenticate manually; callbacks consume a hashed one-time state value.
