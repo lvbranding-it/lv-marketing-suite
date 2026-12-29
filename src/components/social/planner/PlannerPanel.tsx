@@ -15,9 +15,8 @@ import { ProposalBody, ProposalButtons, proposalText } from "./BossProposal";
 import CopyPanel, { WriterStatus } from "./CopyPanel";
 import { LookBadge, LOOKS } from "./looks";
 import { NetworkChips } from "./networks";
-import PostPanel from "./PostPanel";
 import SavedText from "./SavedText";
-import { isNamed, placeOf, type Board, type Card } from "./usePlannerBoard";
+import { firstFree, isNamed, placeOf, type Board, type Card } from "./usePlannerBoard";
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const DIRECTION = [
@@ -47,12 +46,9 @@ export function ProgressLine({ progress }: { progress: Progress }) {
 /** Where the selection sits, from the goal down. Each step opens the one above. */
 function Path({ board }: { board: Board }) {
   const { selection, select, goal, month } = board;
-  const card = selection.kind === "post" ? board.cards.find((item) => item.id === selection.id) : undefined;
-  const week = selection.kind === "post" && card?.piece ? board.planById.get(card.piece.plan_id) : undefined;
   const steps: { label: string; onClick?: () => void }[] = [];
   if (goal) steps.push({ label: "Goal", onClick: () => select({ kind: "goal", id: goal.id }) });
   if (selection.kind !== "goal") steps.push({ label: monthLabel(month).split(" ")[0], onClick: () => select({ kind: "month" }) });
-  if (week) steps.push({ label: shortPeriod(week), onClick: () => select({ kind: "week", id: week.id }) });
   if (selection.kind !== "goal" && selection.kind !== "month") steps.push({ label: selection.kind === "week" ? "Week" : selection.kind === "day" || selection.kind === "gap" ? "New" : "Post" });
   return (
     <nav aria-label="Where this sits" className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
@@ -71,7 +67,7 @@ function CardRow({ card, board }: { card: Card; board: Board }) {
   const { icon: Icon, className } = LOOKS[card.status.look];
   return (
     <li>
-      <button type="button" onClick={() => board.select({ kind: card.piece ? "post" : "air", id: card.id })} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted", ring)}>
+      <button type="button" onClick={() => (card.piece ? board.openPost(card.id) : board.select({ kind: "air", id: card.id }))} className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted", ring)}>
         <span title={card.status.label} className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-md border", className)}><Icon className="h-3.5 w-3.5" aria-label={card.status.label} /></span>
         <span className="min-w-0 flex-1"><span className="block truncate font-medium">{card.title}</span><span className="block text-xs text-muted-foreground">{dayLabel(card.day)}{card.at && `, ${timeLabel(card.at)}`}</span></span>
       </button>
@@ -163,15 +159,6 @@ function PlanPanel({ board, plan }: { board: Board; plan: Plan }) {
       </AlertDialog>
     </>
   );
-}
-
-/** The first day of a week with no post, or its first day. */
-function firstFree(plan: Plan, cards: Card[]) {
-  for (let day = plan.starts_on; day <= plan.ends_on;) {
-    if (!cards.some((card) => card.day === day)) return day;
-    day = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  }
-  return plan.starts_on;
 }
 
 /** The months of a goal, or the weeks of a month. */
@@ -283,17 +270,16 @@ function BossPanel({ board }: { board: Board }) {
 /** One place for whatever is selected on the calendar. */
 export default function PlannerPanel({ board }: { board: Board }) {
   const { selection, proposal, plans } = board;
-  const card = selection.kind === "post" || selection.kind === "air" ? board.cards.find((item) => item.id === selection.id) : undefined;
+  const card = selection.kind === "air" ? board.cards.find((item) => item.id === selection.id) : undefined;
   const plan = selection.kind === "goal" || selection.kind === "week" ? plans.find((item) => item.id === selection.id) : null;
   const boss = proposal.request && board.bossOpen;
   const body = boss ? <BossPanel board={board} />
-    : selection.kind === "post" && card?.piece ? <PostPanel key={card.id} board={board} card={card} piece={card.piece} />
-      : selection.kind === "air" && card ? <AirPanel board={board} card={card} />
-        : selection.kind === "day" ? <DayPanel key={selection.day} board={board} day={selection.day} />
-          : selection.kind === "gap" ? <EmptyPlace key={selection.starts_on} board={board} level="batch" span={selection} />
-            : plan ? <PlanPanel key={plan.id} board={board} plan={plan} />
-              : board.theme ? <PlanPanel key={board.theme.id} board={board} plan={board.theme} />
-                : <EmptyPlace key={board.month} board={board} level="theme" span={board.span} />;
+    : selection.kind === "air" && card ? <AirPanel board={board} card={card} />
+      : selection.kind === "day" ? <DayPanel key={selection.day} board={board} day={selection.day} />
+        : selection.kind === "gap" ? <EmptyPlace key={selection.starts_on} board={board} level="batch" span={selection} />
+          : plan ? <PlanPanel key={plan.id} board={board} plan={plan} />
+            : board.theme ? <PlanPanel key={board.theme.id} board={board} plan={board.theme} />
+              : <EmptyPlace key={board.month} board={board} level="theme" span={board.span} />;
   return (
     <div className="space-y-4">
       {!boss && <Path board={board} />}

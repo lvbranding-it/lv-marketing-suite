@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SocialPost } from "@/hooks/useSocialPublisher";
 import {
-  copyEstimate, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, onAir, periodLabel, pieceStatus, planProgress, timeLabel, whenOf, withColumns, writtenNetworks,
+  changeRequest, copyEstimate, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, onAir, partOf, periodLabel, pieceStatus, planProgress, textsOf, timeLabel, whenOf, withColumns, writtenNetworks,
   type Plan, type PlanPiece,
 } from "./plan";
 
@@ -112,6 +112,32 @@ describe("copy", () => {
   it("estimates what BOSS costs", () => {
     expect(copyEstimate(9, ["instagram", "facebook"])).toBeLessThan(copyEstimate(9, ["instagram", "facebook", "youtube", "linkedin"]));
     expect(copyEstimate(9, ["instagram", "facebook", "youtube", "tiktok", "linkedin"])).toBe(40);
+  });
+});
+
+describe("one text at a time", () => {
+  it("knows what BOSS writes together", () => {
+    expect(["on_screen_text", "instagram_caption", "youtube_tags", "tiktok_cover"].map((field) => partOf(field as Parameters<typeof partOf>[0]))).toEqual(["screen", "instagram", "youtube", "tiktok"]);
+    expect(textsOf("youtube")).toEqual(["youtube_title", "youtube_description", "youtube_tags"]);
+    expect(textsOf("screen")).toEqual(["on_screen_text"]);
+  });
+  it("asks for the text, or only for the words selected in it", () => {
+    expect(changeRequest("instagram_caption", "Shorter.")).toBe("Shorter.");
+    expect(changeRequest("instagram_caption", "Shorter.", "  \n ")).toBe("Shorter.");
+    expect(changeRequest("youtube_title", "Shorter.")).toMatch(/^This is only about youtube_title\./);
+    const some = changeRequest("instagram_caption", "Shorter.", " Pause and breathe. ");
+    expect(some).toContain("<passage>\nPause and breathe.\n</passage>");
+    expect(some.endsWith("For that passage: Shorter.")).toBe(true);
+  });
+  it("always fits what the server takes, with the change at the end", () => {
+    const change = "x".repeat(500);
+    for (const length of [999, 1_000, 1_001, 9_000]) {
+      const request = changeRequest("youtube_description", change, `Start ${"a".repeat(length)} end.`);
+      expect(request.length).toBeLessThanOrEqual(2_000);
+      expect(request.endsWith(change)).toBe(true);
+      expect(request).toContain("Start a");
+      expect(request).toContain("a end.");
+    }
   });
 });
 

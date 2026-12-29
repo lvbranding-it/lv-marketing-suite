@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { useCopyWriter, usePlannerChanges, type NewPlan, type PlannerData } from "@/hooks/useMasterPlanner";
+import { useCopyWriter, useFieldWriter, usePlannerChanges, type NewPlan, type PlannerData } from "@/hooks/useMasterPlanner";
 import { useReferenceChoice } from "@/hooks/useProjectReferences";
 import { useSocialAction, useSocialCalendarActions, type SocialAccount, type SocialPost } from "@/hooks/useSocialPublisher";
 import { gapAt, monthLabel, monthOf, monthSpan, overlaps, parentFor, planOver, strays, weekAt } from "@/lib/planner/calendar";
 import { dayLabel, matchPosts, onAir, periodLabel, pieceStatus, planProgress, whenOf, withColumns, type PieceFields, type PieceStatus, type PieceSummary, type Plan, type PlanPiece } from "@/lib/planner/plan";
+import type { CopyPart } from "../../../../supabase/functions/_shared/social-planner.ts";
 import type { ImportedPlan } from "@/lib/planner/import";
 import type { SocialBrand } from "@/lib/socialBrands";
 import { socialDay } from "@/lib/socialCategories";
@@ -12,8 +13,8 @@ import { moveBlockReason } from "@/lib/socialPublisher";
 import { addDays, daysBetween, NETWORK_NAME, type PlanLevel, type Span } from "../../../../supabase/functions/_shared/social-plan-rules.ts";
 import { useProposal, type PlanningTask } from "./BossProposal";
 
-/** What the panel beside the calendar shows. */
-export type Selection = { kind: "goal" | "week" | "post" | "air"; id: string } | { kind: "month" } | { kind: "day"; day: string } | ({ kind: "gap" } & Span);
+/** What the panel beside the calendar shows. A post of the plan has its own window. */
+export type Selection = { kind: "goal" | "week" | "air"; id: string } | { kind: "month" } | { kind: "day"; day: string } | ({ kind: "gap" } & Span);
 /** One post on the calendar: from the plan, or a real one that was made without it. */
 export interface Card { id: string; day: string; at: string | null; title: string; status: PieceStatus; piece?: PieceSummary; post?: SocialPost }
 
@@ -35,6 +36,8 @@ export interface BoardInput {
 export const isNamed = (plan: Plan) => ![periodLabel(plan.starts_on, plan.ends_on), monthLabel(monthOf(plan.starts_on))].includes(plan.name);
 /** What to select to see a plan. A month is itself, with or without a theme. */
 export const placeOf = (plan: Plan): Selection => (plan.level === "theme" ? { kind: "month" } : { kind: plan.level === "goal" ? "goal" : "week", id: plan.id });
+/** The first day of a week with no post, or its first day. */
+export const firstFree = (plan: Plan, cards: Card[]) => daysBetween(plan.starts_on, plan.ends_on).find((day) => !cards.some((card) => card.day === day)) ?? plan.starts_on;
 const unnamed = (level: PlanLevel, span: Span) => (level === "theme" ? monthLabel(monthOf(span.starts_on)) : periodLabel(span.starts_on, span.ends_on));
 
 /** Everything the planner knows and can do for a brand, shared by the calendar and the panel beside it. */
@@ -42,6 +45,7 @@ export function usePlannerBoard({ brand, data, accounts, posts, timezone, canMan
   const { toast } = useToast();
   const changes = usePlannerChanges(brand.key);
   const writer = useCopyWriter(changes);
+  const fields = useFieldWriter(changes);
   const { move } = useSocialCalendarActions();
   const { transition } = useSocialAction();
   const projectId = accounts.find((account) => brand.accountIds.includes(account.id) && account.project_id)?.project_id ?? null;
@@ -56,6 +60,8 @@ export function usePlannerBoard({ brand, data, accounts, posts, timezone, canMan
   const [panelOpen, setPanelOpen] = useState(false);
   const [bossOpen, setBossOpen] = useState(false);
   const [editing, edit] = useState<Editing | null>(null);
+  /** The post in its window, and the part of its copy to start at. */
+  const [opened, setOpened] = useState<{ id: string; part?: CopyPart } | null>(null);
   const [moving, setMoving] = useState<{ card: Card; day: string } | null>(null);
   /** A post about to leave for the Calendar, or to be approved. */
   const [sending, setSending] = useState<Card | null>(null);
@@ -98,6 +104,12 @@ export function usePlannerBoard({ brand, data, accounts, posts, timezone, canMan
   const attempt = async (work: () => Promise<unknown>) => { try { await work(); return true; } catch (problem) { fail(problem); return false; } };
 
   const select = (next: Selection) => { setSelection(next); setPanelOpen(true); setBossOpen(false); if (proposal.request && !proposal.reply && !proposal.busy) proposal.close(); };
+  /** Opens a post in its window. The panel behind it shows its week. */
+  const openPost = (id: string, part?: CopyPart) => {
+    const week = pieces.find((piece) => piece.id === id)?.plan_id;
+    if (week) setSelection({ kind: "week", id: week });
+    setOpened({ id, part });
+  };
   const showMonth = (next: string) => { setMonth(next); if (selection.kind !== "goal") setSelection({ kind: "month" }); };
   const showDay = (day: string) => setMonth((current) => { const { starts_on, ends_on } = monthSpan(current); return day < starts_on || day > ends_on ? monthOf(day) : current; });
 
@@ -134,9 +146,10 @@ export function usePlannerBoard({ brand, data, accounts, posts, timezone, canMan
     const week = await weekFor(day);
     const [piece] = await changes.addPieces.mutateAsync({ planId: week.id, pieces: [{ ...fields, day }] });
     showDay(day);
-    select({ kind: "post", id: piece.id });
+    setSelection({ kind: "week", id: week.id });
+    setOpened({ id: piece.id });
   });
-  const removePiece = (piece: PieceSummary) => { setSelection({ kind: "week", id: piece.plan_id }); void attempt(() => changes.removePieces.mutateAsync({ planId: piece.plan_id, ids: [piece.id] })); };
+  const removePiece = (piece: PieceSummary) => { setOpened(null); setSelection({ kind: "week", id: piece.plan_id }); void attempt(() => changes.removePieces.mutateAsync({ planId: piece.plan_id, ids: [piece.id] })); };
 
   /** Why a card cannot be moved, or null. What is still being prepared always can. */
   const blocked = (card: Card) => (card.status.look === "published" ? "It is already published." : card.post && onAir(card.post) ? moveBlockReason(card.post, canManage) : null);
@@ -227,9 +240,9 @@ export function usePlannerBoard({ brand, data, accounts, posts, timezone, canMan
   });
 
   return {
-    brand, data: { ...data, pieces }, plans, setup, pieces, cards, posts: postById, free, timezone, today, projectId, choice, writer, proposal, changes,
+    brand, data: { ...data, pieces }, plans, setup, pieces, cards, posts: postById, free, timezone, today, projectId, choice, writer, fields, proposal, changes,
     canManage, canApprove, needsApproval, onCreatePost, onOpenPost,
-    month, span, goal, theme, showMonth, showDay, selection, select, panelOpen, setPanelOpen, bossOpen, setBossOpen, askBoss,
+    month, span, goal, theme, showMonth, showDay, selection, select, panelOpen, setPanelOpen, bossOpen, setBossOpen, askBoss, opened, openPost, closePost: () => setOpened(null),
     planById, networksOf, progressIn, attempt, addPlan, themeFor, weekFor, changePlan, savePlan, removePlan, savePiece, addPost, removePiece,
     blocked, moveCard, moving, setMoving, moveOnAir, movingNow: move.isPending, sending, setSending, settle, submitPost, editing, edit, remember, importPlan, matches, linkMatches,
   };

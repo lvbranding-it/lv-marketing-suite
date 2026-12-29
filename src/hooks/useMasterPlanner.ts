@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useOrg } from "@/hooks/useOrg";
 import { useSocialAction, type SocialPost } from "@/hooks/useSocialPublisher";
 import { creativeFunctionError } from "@/lib/creative-canvas/function-error";
-import { writtenNetworks, type BrandSetup, type PieceFields, type PieceSummary, type Plan, type PlanPiece } from "@/lib/planner/plan";
+import { partOf, textsOf, writtenNetworks, type BrandSetup, type CopyName, type PieceFields, type PieceSummary, type Plan, type PlanPiece } from "@/lib/planner/plan";
 import { MAX_COPY_PIECES } from "../../supabase/functions/_shared/social-plan-rules.ts";
 import type { CopyPart, CopyText, PlannerReply, PlannerRequest, PlannerTask } from "../../supabase/functions/_shared/social-planner.ts";
 
@@ -272,6 +272,62 @@ export function useCopyWriter(changes: PlannerChanges) {
   return { write, progress, report, canUndo: before.length > 0, undo, stop: () => { stopped.current = true; }, dismiss: () => setReport(null) };
 }
 export type CopyWriter = ReturnType<typeof useCopyWriter>;
+
+/** One text BOSS is changing or has changed. `other` is the version that is not showing, so the team can go back and forth. */
+export interface FieldJob { busy: boolean; other?: string; undone?: boolean; note?: string; error?: string; cents?: number; /** Its message was closed. The way back stays. */ quiet?: boolean }
+const fieldKey = (pieceId: string, field: CopyName) => `${pieceId}:${field}`;
+
+/**
+ * BOSS changing one text at a time, from the small buttons on it. Several can run
+ * at once, and each goes on if its window closes.
+ */
+export function useFieldWriter(changes: PlannerChanges) {
+  const queryClient = useQueryClient();
+  const ask = useAskPlanner();
+  const [jobs, setJobs] = useState<Record<string, FieldJob>>({});
+  const put = (pieceId: string, fields: CopyName[], job: FieldJob | undefined) => setJobs((all) => {
+    const next = { ...all };
+    for (const field of fields) { if (job) next[fieldKey(pieceId, field)] = job; else delete next[fieldKey(pieceId, field)]; }
+    return next;
+  });
+  const save = (planId: string, id: string, fields: CopyText) => changes.savePiece.mutateAsync({ planId, id, fields });
+
+  /** Without a change, it writes what is empty in that network. `text` is what the screen shows. */
+  const improve = async ({ plan, piece, field, text, change, referenceIds }: { plan: Plan; piece: PlanPiece; field: CopyName; text: string; change: string; referenceIds: string[] }) => {
+    const now = () => queryClient.getQueryData<PlanPiece[]>(piecesKey(plan.id))?.find((item) => item.id === piece.id) ?? piece;
+    const part = partOf(field);
+    const fields = change ? [field] : textsOf(part).filter((name) => name === field || !now()[name].trim());
+    put(piece.id, fields, { busy: true });
+    try {
+      // BOSS reads the text from the database, so what was just typed goes there first.
+      if (text.trim()) await save(plan.id, piece.id, { [field]: text });
+      const reply = await ask.mutateAsync({ task: "copy", brand_key: plan.brand_key, plan_id: plan.id, item_ids: [piece.id], parts: [part], change, reference_ids: referenceIds });
+      const written = reply.task === "copy" ? reply.copy.find((item) => item.id === piece.id)?.text : undefined;
+      const done = fields.filter((name) => written?.[name]?.trim());
+      if (reply.task !== "copy" || !written || !done.length) throw new Error("BOSS could not write this. Try again.");
+      const before = now();
+      await save(plan.id, piece.id, Object.fromEntries(done.map((name) => [name, written[name]])));
+      put(piece.id, fields, undefined);
+      for (const name of done) put(piece.id, [name], { busy: false, other: before[name], ...(name === field ? { note: reply.note, cents: reply.cents } : { quiet: true }) });
+      // The piece may have moved to another week meanwhile.
+      if (!queryClient.getQueryData<PlanPiece[]>(piecesKey(plan.id))?.some((item) => item.id === piece.id)) void queryClient.invalidateQueries({ queryKey: ["master-planner-pieces"] });
+    } catch (problem) {
+      put(piece.id, fields, undefined);
+      put(piece.id, [field], { busy: false, error: problem instanceof Error ? problem.message : "BOSS could not write this. Try again." });
+    }
+  };
+  /** Swaps the text with the one from before, or back. */
+  const swap = async (planId: string, piece: PlanPiece, field: CopyName) => {
+    const job = jobs[fieldKey(piece.id, field)];
+    if (job?.other === undefined) return;
+    put(piece.id, [field], { busy: false, other: piece[field], undone: !job.undone });
+    try { await save(planId, piece.id, { [field]: job.other }); }
+    catch (problem) { put(piece.id, [field], { ...job, quiet: false, error: problem instanceof Error ? problem.message : "This could not be saved." }); }
+  };
+  const dismiss = (pieceId: string, field: CopyName) => { const job = jobs[fieldKey(pieceId, field)]; put(pieceId, [field], job?.other === undefined ? undefined : { ...job, error: undefined, quiet: true }); };
+  return { improve, swap, jobOf: (pieceId: string, field: CopyName): FieldJob | undefined => jobs[fieldKey(pieceId, field)], dismiss };
+}
+export type FieldWriter = ReturnType<typeof useFieldWriter>;
 
 export interface PlannerPage { id: string; title: string; parent_id: string | null; updated_at: string }
 /** The Workspace pages a plan can be brought from, newest first. */

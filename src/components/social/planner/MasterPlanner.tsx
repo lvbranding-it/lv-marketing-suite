@@ -13,12 +13,14 @@ import { dayLabel, newPeriod, periodLabel, timeLabel, type Plan, type PlanPiece 
 import type { SocialBrand } from "@/lib/socialBrands";
 import { cn } from "@/lib/utils";
 import { WriterStatus } from "./CopyPanel";
+import CopyTable from "./CopyTable";
 import ImportDialog from "./ImportDialog";
 import { Legend } from "./looks";
 import PieceTable from "./PieceTable";
 import PlanDialog from "./PlanDialog";
 import PlannerCalendar from "./PlannerCalendar";
 import PlannerPanel, { ProgressLine } from "./PlannerPanel";
+import PostDialog from "./PostDialog";
 import SendDialog from "./SendDialog";
 import SetupDialog from "./SetupDialog";
 import { isNamed, placeOf, usePlannerBoard, type Board, type BoardInput } from "./usePlannerBoard";
@@ -101,7 +103,7 @@ function Notices({ board, writing }: { board: Board; writing: boolean }) {
       {!canApprove && back.length > 0 && (
         <div className={cn(notice, "border-orange-300 bg-orange-50 text-orange-950 dark:border-orange-400/40 dark:bg-orange-400/10 dark:text-orange-100")}>
           <RotateCcw className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1 basis-60">{back.length === 1 ? `"${back[0].title}" came back with changes.` : `${back.length} posts came back with changes.`}</span>
-          <Button size="sm" variant="outline" className="bg-background text-foreground" onClick={() => { board.showDay(back[0].day); board.select({ kind: "post", id: back[0].id }); }}>See {back.length === 1 ? "it" : "the first one"}</Button>
+          <Button size="sm" variant="outline" className="bg-background text-foreground" onClick={() => { board.showDay(back[0].day); board.openPost(back[0].id); }}>See {back.length === 1 ? "it" : "the first one"}</Button>
         </div>
       )}
       {matches.length > 0 && (
@@ -119,18 +121,19 @@ function Notices({ board, writing }: { board: Board; writing: boolean }) {
 function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProjects: boolean }) {
   const board = usePlannerBoard(input);
   const { month, theme, today, selection, plans, moving } = board;
-  const beside = useMediaQuery("(min-width: 1280px)");
   const [view, setView] = useState<"calendar" | "details" | "copy">("calendar");
+  // The tables take the whole width. There, and where there is no room, the panel opens over the plan.
+  const beside = useMediaQuery("(min-width: 1280px)") && view === "calendar";
   const [importing, setImporting] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const weeks = plans.filter((plan) => plan.level === "batch" && overlaps(plan, board.span)).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
-  const writerInPanel = (beside || board.panelOpen) && (selection.kind === "week" || selection.kind === "post");
+  const writerShown = view === "copy" || board.opened !== null || ((beside || board.panelOpen) && selection.kind === "week");
 
   return (
     <div className="space-y-3">
       <GoalStrip board={board} />
-      <Notices board={board} writing={!writerInPanel} />
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_392px]">
+      <Notices board={board} writing={!writerShown} />
+      <div className={cn("grid items-start gap-4", beside && "grid-cols-[minmax(0,1fr)_392px]")}>
         <section aria-label="Plan" className="min-w-0 space-y-3 rounded-xl border bg-background p-3 sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <button type="button" aria-pressed={selection.kind === "month"} onClick={() => board.select({ kind: "month" })} className={cn("-m-1.5 min-w-0 flex-1 basis-56 rounded-lg p-1.5 text-left transition-colors hover:bg-muted/60", ring)}>
@@ -146,14 +149,15 @@ function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProje
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <Tabs value={view} onValueChange={(value) => setView(value as typeof view)}><TabsList className="h-9"><TabsTrigger value="calendar"><CalendarRange className="mr-1.5 h-3.5 w-3.5" />Calendar</TabsTrigger><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="copy">Copy</TabsTrigger></TabsList></Tabs>
+            <Tabs value={view} onValueChange={(value) => { setView(value as typeof view); board.setPanelOpen(false); }}><TabsList className="h-9"><TabsTrigger value="calendar"><CalendarRange className="mr-1.5 h-3.5 w-3.5" />Calendar</TabsTrigger><TabsTrigger value="details">Details</TabsTrigger><TabsTrigger value="copy">Copy</TabsTrigger></TabsList></Tabs>
             {!beside && <Button size="sm" variant="outline" onClick={() => board.setPanelOpen(true)}><PanelRight className="mr-1.5 h-4 w-4" />Open the plan</Button>}
           </div>
           {view === "calendar" ? <><PlannerCalendar board={board} /><Legend /></>
-            : weeks.length ? <div className="space-y-5">{weeks.map((plan) => <PieceTable key={plan.id} board={board} plan={plan} view={view} />)}</div>
-              : <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing is planned in {monthLabel(month)} yet.</p>}
+            : !weeks.length ? <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing is planned in {monthLabel(month)} yet.</p>
+              : view === "copy" ? <CopyTable board={board} weeks={weeks} />
+                : <div className="space-y-5">{weeks.map((plan) => <PieceTable key={plan.id} board={board} plan={plan} />)}</div>}
         </section>
-        {beside ? <aside aria-label="What is selected" className="rounded-xl border bg-background xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto"><div className="p-4"><PlannerPanel board={board} /></div></aside> : (
+        {beside ? <aside aria-label="What is selected" className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border bg-background"><div className="p-4"><PlannerPanel board={board} /></div></aside> : (
           <Sheet open={board.panelOpen} onOpenChange={board.setPanelOpen}>
             <SheetContent className="w-full overflow-y-auto p-4 pt-12 sm:max-w-md" onOpenAutoFocus={(event) => event.preventDefault()}>
               <SheetTitle className="sr-only">What is selected</SheetTitle><SheetDescription className="sr-only">Read it, change it, or ask BOSS for help.</SheetDescription>
@@ -168,6 +172,7 @@ function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProje
           if (board.editing?.plan) await board.changePlan(board.editing.plan, plan);
           else { const saved = await board.addPlan(plan.level, plan, plan); board.showDay(saved.starts_on); board.select(placeOf(saved)); }
         }} />
+      <PostDialog board={board} />
       <SendDialog board={board} />
       <ImportDialog open={importing} onOpenChange={setImporting} onImport={board.importPlan} />
       <SetupDialog brand={board.brand} setup={board.setup} projectId={board.projectId} canLink={canLinkProjects} open={settingUp} onOpenChange={setSettingUp} onSave={(setup) => board.changes.saveSetup.mutateAsync(setup)} />

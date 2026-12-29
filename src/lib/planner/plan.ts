@@ -8,9 +8,10 @@ import type { ComposerDraft, SocialPost } from "@/hooks/useSocialPublisher";
 import type { SocialCategory } from "@/lib/socialCategories";
 import { minutesUntil, MIN_SCHEDULE_LEAD_MINUTES, SOCIAL_STATUS_META, utcToZonedLocal, type SocialPlatform, type SocialWorkflowStatus } from "@/lib/socialPublisher";
 import {
-  addDays, COPY_LIMIT, MAX_COLUMNS, monthsOf, PLAN_NETWORKS, PUBLISHED_HERE,
+  addDays, COPY_FIELDS, COPY_LIMIT, MAX_COLUMNS, monthsOf, PLAN_NETWORKS, PUBLISHED_HERE,
   type CopyField, type PlanColumn, type PlanFormat, type PlanLevel, type PlanNetwork, type Span,
 } from "../../../supabase/functions/_shared/social-plan-rules.ts";
+import type { CopyPart } from "../../../supabase/functions/_shared/social-planner.ts";
 
 export interface Plan {
   id: string; org_id: string; brand_key: string; level: PlanLevel; parent_id: string | null;
@@ -142,6 +143,23 @@ export function copyProblem(field: CopyField, text: string): string | null {
   if (limit && text.length > limit) return `${(text.length - limit).toLocaleString("en-US")} characters over the limit of ${limit.toLocaleString("en-US")}.`;
   if (field === "instagram_caption" && (text.match(/(^|\s)#[\p{L}\p{N}_]+/gu) ?? []).length > 30) return "Instagram takes at most 30 hashtags.";
   return null;
+}
+
+/** One text of a piece, as the database names it. */
+export type CopyName = CopyField | "on_screen_text";
+/** What BOSS writes in one go: a network's texts go together. */
+export const partOf = (field: CopyName): CopyPart => PLAN_NETWORKS.find((network) => (COPY_FIELDS[network] as readonly CopyName[]).includes(field)) ?? "screen";
+export const textsOf = (part: CopyPart): CopyName[] => (part === "screen" ? ["on_screen_text"] : [...COPY_FIELDS[part]]);
+/** The server takes 2,000 characters. A longer passage is told by how it begins and ends. */
+const PASSAGE = 1_000;
+const EDGE = 300;
+/** A change to one text, or only to the words selected in it. */
+export function changeRequest(field: CopyName, change: string, passage = ""): string {
+  const words = passage.trim();
+  const where = textsOf(partOf(field)).length > 1 ? `This is only about ${field}. Return the other fields as they are.\n` : "";
+  if (!words) return `${where}${change}`;
+  const quoted = words.length > PASSAGE ? `From:\n${words.slice(0, EDGE)}\nto:\n${words.slice(-EDGE)}` : words;
+  return `${where}Change only the passage below. Leave every other word, line break and hashtag of the text exactly as it is.\n<passage>\n${quoted}\n</passage>\nFor that passage: ${change}`;
 }
 
 /** About what BOSS costs to write this much copy, in cents, rounded up to 5. The usage ledger has the real figure. */

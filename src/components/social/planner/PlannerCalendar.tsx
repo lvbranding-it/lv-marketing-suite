@@ -30,9 +30,9 @@ export default function PlannerCalendar({ board }: { board: Board }) {
 
   const card = (item: Card) => {
     const { icon: Icon, className } = LOOKS[item.status.look];
-    const chosen = (selection.kind === "post" || selection.kind === "air") && selection.id === item.id;
+    const chosen = item.piece ? board.opened?.id === item.id : selection.kind === "air" && selection.id === item.id;
     const movable = !board.blocked(item);
-    const open = () => select({ kind: item.piece ? "post" : "air", id: item.id });
+    const open = () => (item.piece ? board.openPost(item.id) : select({ kind: "air", id: item.id }));
     return (
       <div key={item.id} role="button" tabIndex={0} aria-pressed={chosen} data-planner-card={item.id} draggable={wide && movable} title={`${item.status.label}: ${item.title}`}
         aria-label={`${item.title}, ${dayLabel(item.day)}${item.at ? `, ${timeLabel(item.at)}` : ""}, ${item.status.label}`}

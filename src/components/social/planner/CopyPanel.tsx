@@ -8,13 +8,9 @@ import type { ReferenceChoice } from "@/hooks/useProjectReferences";
 import { copyEstimate, type Plan, type PlanPiece } from "@/lib/planner/plan";
 import { NETWORK_NAME, PLAN_NETWORKS } from "../../../../supabase/functions/_shared/social-plan-rules.ts";
 import type { CopyPart } from "../../../../supabase/functions/_shared/social-planner.ts";
+import { QUICK } from "./CopyEditor";
 import { Chip, NETWORK_ICON } from "./networks";
 
-const QUICK = [
-  { label: "Shorter", change: "Make it about half as long. Keep the opening idea, the call to action and any hashtags." },
-  { label: "Stronger hook", change: "Rewrite the first line so it stops the right person. Keep the rest, adjusting only what no longer follows from it." },
-  { label: "Another version", change: "Write a different version: another angle, another opening and another structure, with the same facts and objective." },
-];
 const isMissing = (piece: PlanPiece, part: CopyPart) => (part === "screen" ? piece.format !== "text" && !piece.on_screen_text.trim() : !piece.written.includes(part));
 
 /** How a job is going and how it went, with the way back. */
@@ -68,7 +64,7 @@ export default function CopyPanel({ plan, pieces, writer, projectId, choice, onR
   const missingParts = parts.filter((part) => missing.some((piece) => isMissing(piece, part)));
   const withCopy = pieces.filter((piece) => parts.some((part) => (part === "screen" ? piece.on_screen_text.trim() : piece.written.includes(part))));
   const busy = writer.progress !== null;
-  const cost = (count: number, chosen: CopyPart[]) => `about ${copyEstimate(count, PLAN_NETWORKS.filter((network) => chosen.includes(network)))}¢`;
+  const cost = (count: number, chosen: CopyPart[]) => `About ${copyEstimate(count, PLAN_NETWORKS.filter((network) => chosen.includes(network)))}¢`;
 
   const start = (job: { pieces: PlanPiece[]; parts: CopyPart[]; change: string }) => {
     setError("");
@@ -105,7 +101,7 @@ export default function CopyPanel({ plan, pieces, writer, projectId, choice, onR
       {withCopy.length > 0 && (
         <div className="space-y-2">
           <div className="flex gap-2">
-            <Input aria-label="Ask BOSS for a change" value={change} maxLength={2_000} disabled={busy} className="bg-background" placeholder={one ? "Ask for a change to this post" : `Ask for a change to all ${withCopy.length} posts, such as: close with a blessing`}
+            <Input aria-label="Ask BOSS for a change" value={change} maxLength={2_000} disabled={busy} className="bg-background" placeholder={one ? "Ask for a change to this post" : withCopy.length === 1 ? "Ask for a change to the post that has copy" : `Ask for a change to all ${withCopy.length} posts, such as: close with a blessing`}
               onChange={(event) => setChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && change.trim()) { event.preventDefault(); void ask(change.trim(), remember); } }} />
             <Button type="button" size="icon" variant="outline" aria-label="Send to BOSS" className="shrink-0 bg-background" disabled={busy || !change.trim() || !parts.length} onClick={() => void ask(change.trim(), remember)}><Send className="h-4 w-4" /></Button>
           </div>
