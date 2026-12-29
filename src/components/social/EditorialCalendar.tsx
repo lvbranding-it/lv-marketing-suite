@@ -9,24 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useSocialCalendarActions, type SocialPost, type SocialVariant } from "@/hooks/useSocialPublisher";
-import { canEditPost, formatSocialDate, postLink, SOCIAL_STATUS_META, type SocialWorkflowStatus } from "@/lib/socialPublisher";
+import { canEditPost, formatSocialDate, moveBlockReason, postLink, SOCIAL_STATUS_META, type SocialWorkflowStatus } from "@/lib/socialPublisher";
 import { categoryMeta, contentMix, socialDay, SOCIAL_CATEGORIES, type SocialCategory } from "@/lib/socialCategories";
 import type { SocialBrand } from "@/lib/socialBrands";
 import { cn } from "@/lib/utils";
 import BrandChips, { BrandAvatar } from "./BrandChips";
 import { CategoryBadge, CategorySelect } from "./SocialCategorySelect";
 
-function moveBlockReason(post: SocialPost, canManage: boolean): string | null {
-  if (!canManage) return "Only managers and administrators can move posts.";
-  if (post.social_post_variants.some((variant) => variant.provider_post_id || variant.publication_status === "published")) return "A channel has already published this post. Duplicate it to schedule another copy.";
-  if (post.workflow_status !== "scheduled") return `This post is ${SOCIAL_STATUS_META[post.workflow_status as SocialWorkflowStatus]?.label.toLowerCase() ?? post.workflow_status}. Only scheduled posts can move.`;
-  if (!post.social_post_variants.length) return "This post has no destinations to move.";
-  const blocked = post.social_post_variants.find((variant) => variant.publication_status !== "scheduled");
-  if (blocked) return `${blocked.platform === "facebook" ? "Facebook" : "Instagram"} is ${SOCIAL_STATUS_META[blocked.publication_status as SocialWorkflowStatus]?.label.toLowerCase() ?? blocked.publication_status}. All channels must be scheduled to move together.`;
-  // The browser's queue snapshot may be incomplete or stale. The RPC locks and
-  // validates the current jobs atomically; let it return a visible refusal.
-  return null;
-}
 const canMove = (post: SocialPost, canManage: boolean) => moveBlockReason(post, canManage) === null;
 // Choose the higher-contrast text color for the existing category palette.
 function cardTextColor(hex: string) {

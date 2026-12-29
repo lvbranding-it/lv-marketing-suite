@@ -26,14 +26,14 @@ export function WriterStatus({ writer }: { writer: CopyWriter }) {
       {progress && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
-          <span className="min-w-0 flex-1 tabular-nums">{progress.total === 1 ? "BOSS is writing. It can take a minute." : `BOSS is writing: ${progress.done} of ${progress.total} pieces done. Each group is saved as it arrives.`}</span>
+          <span className="min-w-0 flex-1 tabular-nums">{progress.total === 1 ? "BOSS is writing. It can take a minute." : `BOSS is writing: ${progress.done} of ${progress.total} posts done. Each group is saved as it arrives.`}</span>
           {progress.total > 3 && <Button size="sm" variant="ghost" onClick={writer.stop}>Stop after this group</Button>}
         </div>
       )}
       {report && (
         <div className="space-y-1.5 rounded-lg border bg-background px-3 py-2 text-sm">
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1">{report.written ? `BOSS wrote ${report.written} ${report.written === 1 ? "piece" : "pieces"}${report.cents ? ` for ${report.cents}¢ of credit` : ""}.` : report.error ? "BOSS did not write anything." : "Nothing was missing, so nothing changed."}</span>
+            <span className="min-w-0 flex-1">{report.written ? `BOSS wrote ${report.written} ${report.written === 1 ? "post" : "posts"}${report.cents ? ` for ${report.cents}¢ of credit` : ""}.` : report.error ? "BOSS did not write anything." : "Nothing was missing, so nothing changed."}</span>
             {canUndo && <Button size="sm" variant="ghost" onClick={() => void writer.undo()}><Undo2 className="mr-1.5 h-3.5 w-3.5" />Undo</Button>}
             <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Close this message" onClick={writer.dismiss}><X className="h-3.5 w-3.5" /></Button>
           </div>
@@ -46,7 +46,7 @@ export function WriterStatus({ writer }: { writer: CopyWriter }) {
 }
 
 /**
- * BOSS writing copy for one piece or a whole batch: what is missing, or a change
+ * BOSS writing copy for one post or a whole week: what is missing, or a change
  * to what is there. A change can also become one of the brand's writing rules.
  */
 export default function CopyPanel({ plan, pieces, writer, projectId, choice, onRemember, onStart }: {
@@ -72,7 +72,7 @@ export default function CopyPanel({ plan, pieces, writer, projectId, choice, onR
 
   const start = (job: { pieces: PlanPiece[]; parts: CopyPart[]; change: string }) => {
     setError("");
-    void writer.write({ ...job, referenceIds: choice.ids });
+    void writer.write({ plan, ...job, referenceIds: choice.ids });
     onStart?.();
   };
   const ask = async (instruction: string, keep: boolean) => {
@@ -97,7 +97,7 @@ export default function CopyPanel({ plan, pieces, writer, projectId, choice, onR
       {projectId && <ReferenceBar projectId={projectId} choice={choice} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={busy || !missing.length} onClick={() => start({ pieces: missing, parts: missingParts, change: "" })}>
-          <Bot className="mr-1.5 h-3.5 w-3.5" />{missing.length ? (one ? "Write what is missing" : `Write what is missing in ${missing.length} ${missing.length === 1 ? "piece" : "pieces"}`) : "Nothing is missing"}
+          <Bot className="mr-1.5 h-3.5 w-3.5" />{missing.length ? (one ? "Write what is missing" : `Write what is missing in ${missing.length} ${missing.length === 1 ? "post" : "posts"}`) : "Nothing is missing"}
         </Button>
         {one && withCopy.length > 0 && QUICK.map((item) => <Button key={item.label} type="button" size="sm" variant="outline" className="bg-background" disabled={busy} onClick={() => void ask(item.change, false)}>{item.label}</Button>)}
         {missing.length > 0 && <span className="text-xs text-muted-foreground">{cost(missing.length, missingParts)} of BOSS credit. Your own words are not touched.</span>}
@@ -105,7 +105,7 @@ export default function CopyPanel({ plan, pieces, writer, projectId, choice, onR
       {withCopy.length > 0 && (
         <div className="space-y-2">
           <div className="flex gap-2">
-            <Input aria-label="Ask BOSS for a change" value={change} maxLength={2_000} disabled={busy} className="bg-background" placeholder={one ? "Ask for a change to this piece" : `Ask for a change to all ${withCopy.length} pieces, such as: close with a blessing`}
+            <Input aria-label="Ask BOSS for a change" value={change} maxLength={2_000} disabled={busy} className="bg-background" placeholder={one ? "Ask for a change to this post" : `Ask for a change to all ${withCopy.length} posts, such as: close with a blessing`}
               onChange={(event) => setChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && change.trim()) { event.preventDefault(); void ask(change.trim(), remember); } }} />
             <Button type="button" size="icon" variant="outline" aria-label="Send to BOSS" className="shrink-0 bg-background" disabled={busy || !change.trim() || !parts.length} onClick={() => void ask(change.trim(), remember)}><Send className="h-4 w-4" /></Button>
           </div>

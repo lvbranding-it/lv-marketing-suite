@@ -180,6 +180,19 @@ export function canEditPost(status: string, anyChannelPublished: boolean, isMana
   return isManagerOrAbove && ["in_review", "approved", "scheduled", "failed", "connection_required"].includes(status);
 }
 
+/** Why a post on the calendar cannot be moved to another day, or null. */
+export function moveBlockReason(post: { workflow_status: string; social_post_variants: { platform: SocialPlatform; publication_status: string; provider_post_id: string | null }[] }, canManage: boolean): string | null {
+  if (!canManage) return "Only managers and administrators can move posts.";
+  if (post.social_post_variants.some((variant) => variant.provider_post_id || variant.publication_status === "published")) return "A channel has already published this post. Duplicate it to schedule another copy.";
+  if (post.workflow_status !== "scheduled") return `This post is ${SOCIAL_STATUS_META[post.workflow_status as SocialWorkflowStatus]?.label.toLowerCase() ?? post.workflow_status}. Only scheduled posts can move.`;
+  if (!post.social_post_variants.length) return "This post has no destinations to move.";
+  const blocked = post.social_post_variants.find((variant) => variant.publication_status !== "scheduled");
+  if (blocked) return `${blocked.platform === "facebook" ? "Facebook" : "Instagram"} is ${SOCIAL_STATUS_META[blocked.publication_status as SocialWorkflowStatus]?.label.toLowerCase() ?? blocked.publication_status}. All channels must be scheduled to move together.`;
+  // The browser's queue snapshot may be incomplete or stale. The RPC locks and
+  // validates the current jobs atomically; let it return a visible refusal.
+  return null;
+}
+
 export function formatSocialDate(value: string, timeZone: string, options?: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone,

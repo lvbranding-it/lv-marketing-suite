@@ -8,9 +8,9 @@ export const NETWORK_ICON: Record<PlanNetwork, LucideIcon> = { instagram: Instag
 
 const STATE: Record<NetworkState, { label: string; className: string }> = {
   empty: { label: "no copy yet", className: "border-dashed border-border text-muted-foreground/60" },
-  written: { label: "copy ready", className: "border-amber-300 bg-amber-50 text-amber-800" },
-  planned: { label: "in its post", className: "border-blue-200 bg-blue-50 text-blue-700" },
-  done: { label: "published", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  written: { label: "copy ready", className: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-200" },
+  air: { label: "on air", className: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-400/40 dark:bg-blue-400/10 dark:text-blue-200" },
+  done: { label: "published", className: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-400/10 dark:text-emerald-200" },
 };
 
 /** One small mark per network of the plan, so a glance tells what a piece still lacks. */

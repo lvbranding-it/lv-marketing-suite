@@ -101,7 +101,7 @@ export default function ImportDialog({ open, onOpenChange, onImport }: { open: b
         <DialogFooter>
           {found && <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setFound(null)}>Choose another</Button>}
           <Button variant="outline" disabled={busy === "save"} onClick={() => onOpenChange(false)}>Cancel</Button>
-          {found && <Button disabled={Boolean(busy)} onClick={() => void save()}>{busy === "save" && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Import {found.pieces.length} {found.pieces.length === 1 ? "piece" : "pieces"}</Button>}
+          {found && <Button disabled={Boolean(busy)} onClick={() => void save()}>{busy === "save" && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Import {found.pieces.length} {found.pieces.length === 1 ? "post" : "posts"}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

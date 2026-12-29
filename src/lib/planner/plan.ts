@@ -17,13 +17,15 @@ export interface Plan {
   name: string; objective: string; audience: string; message: string; success: string; notes: string;
   networks: PlanNetwork[]; starts_on: string; ends_on: string;
 }
-/** What progress is counted from, for every piece of the brand. */
-export interface PieceSummary { id: string; plan_id: string; day: string; at: string | null; written: PlanNetwork[]; posted_on: PlanNetwork[]; post_id: string | null }
-export type PieceText = Record<CopyField | "on_screen_text" | "youtube_playlist", string>;
-export interface PlanPiece extends PieceSummary, PieceText {
-  type: string; theme: string; category: SocialCategory | null; format: PlanFormat; cover: string; needs_art: boolean; extras: Record<string, string>;
+/** What the calendar shows and counts, for every piece of the brand. On screen a piece is a "post". */
+export interface PieceSummary {
+  id: string; plan_id: string; day: string; at: string | null; type: string; theme: string; format: PlanFormat; category: SocialCategory | null;
+  written: PlanNetwork[]; posted_on: PlanNetwork[]; post_id: string | null;
 }
-export type PieceFields = Partial<Omit<PlanPiece, "id" | "plan_id" | "written">>;
+export type PieceText = Record<CopyField | "on_screen_text" | "youtube_playlist", string>;
+export interface PlanPiece extends PieceSummary, PieceText { cover: string; needs_art: boolean; extras: Record<string, string> }
+/** What can be changed in a piece. A new plan_id moves it to another week. */
+export type PieceFields = Partial<Omit<PlanPiece, "id" | "written">>;
 export interface BrandSetup { purpose: string; rules: string; columns: PlanColumn[]; networks: PlanNetwork[] }
 
 /** What the database works out as `written`, for a change not saved yet. */
@@ -44,72 +46,67 @@ export function periodLabel(first: string, last: string) {
   return `${date(first).toLocaleDateString("en-US", first.slice(0, 4) === last.slice(0, 4) ? month : full)} to ${date(last).toLocaleDateString("en-US", full)}`;
 }
 
-export type PlanNode = Plan & { inside: PlanNode[] };
-/** The brand's plans as a tree, by date. One whose parent is not in the list stands on its own. */
-export function planTree(plans: Plan[]): PlanNode[] {
-  const sorted = [...plans].sort((a, b) => a.starts_on.localeCompare(b.starts_on) || b.ends_on.localeCompare(a.ends_on) || a.name.localeCompare(b.name));
-  const known = new Set(plans.map((plan) => plan.id));
-  const under = (parent: string | null): PlanNode[] => sorted
-    .filter((plan) => (parent === null ? !plan.parent_id || !known.has(plan.parent_id) : plan.parent_id === parent))
-    .map((plan) => ({ ...plan, inside: under(plan.id) }));
-  return under(null);
-}
-/** The plan and all that is inside it. */
-export const withInside = (node: PlanNode): string[] => [node.id, ...node.inside.flatMap(withInside)];
-
 /** The post's own time in the workspace's time zone, as "2027-01-05T19:00". */
 export function postTime(post: SocialPost, timezone: string): string | null {
   const when = post.social_post_variants.map((variant) => variant.scheduled_for_utc ?? variant.published_at).find(Boolean);
   return when ? utcToZonedLocal(when, timezone) : null;
 }
 const LIVE = ["published", "partially_published"];
+/**
+ * The posts the Calendar shows: what is going out or went out. A draft, a post
+ * waiting for approval or one approved without a time is still in preparation.
+ */
+export const onAir = (post: { workflow_status: string }) => !["draft", "in_review", "changes_requested", "approved"].includes(post.workflow_status);
 
-export type NetworkState = "empty" | "written" | "planned" | "done";
+/** When a piece goes out: its post's own time once that is on air, or what the plan says. */
+export function whenOf(piece: PieceSummary, post: SocialPost | undefined, timezone: string): { day: string; at: string | null } {
+  const real = post && onAir(post) ? postTime(post, timezone) : null;
+  return real ? { day: real.slice(0, 10), at: real.slice(11) } : { day: piece.day, at: piece.at };
+}
+
+export type NetworkState = "empty" | "written" | "air" | "done";
 /** Where one network's version of a piece stands. */
 export function networkState(piece: PieceSummary, post: SocialPost | undefined, network: PlanNetwork): NetworkState {
   if (!PUBLISHED_HERE.includes(network)) return piece.posted_on.includes(network) ? "done" : piece.written.includes(network) ? "written" : "empty";
   const version = post?.workflow_status === "canceled" ? undefined : post?.social_post_variants.find((variant) => variant.platform === network);
-  if (version) return version.publication_status === "published" ? "done" : "planned";
+  if (version) return version.publication_status === "published" ? "done" : onAir(post!) ? "air" : "written";
   return piece.written.includes(network) ? "written" : "empty";
 }
 
-export interface PieceStatus { label: string; className: string; stage: "idea" | "ready" | "scheduled" | "published" }
-const NEUTRAL = "bg-muted text-muted-foreground border-border";
+export type Look = "draft" | "ready" | "review" | "changes" | "approved" | "air" | "published" | "problem";
+export interface PieceStatus { label: string; look: Look }
+/** Where a piece stands, from its copy to the day it is out. */
 export function pieceStatus(piece: PieceSummary, post: SocialPost | undefined, networks: PlanNetwork[]): PieceStatus {
   if (post) {
-    const meta = SOCIAL_STATUS_META[post.workflow_status as SocialWorkflowStatus] ?? SOCIAL_STATUS_META.draft;
-    const stage = LIVE.includes(post.workflow_status) ? "published" : ["scheduled", "publishing"].includes(post.workflow_status) ? "scheduled" : "ready";
-    return { ...meta, label: post.workflow_status === "draft" ? "Draft post" : meta.label, stage };
+    const status = post.workflow_status as SocialWorkflowStatus;
+    if (LIVE.includes(status)) return { label: SOCIAL_STATUS_META[status].label, look: "published" };
+    if (status === "scheduled" || status === "publishing") return { label: status === "scheduled" ? "On air" : "Publishing now", look: "air" };
+    if (status === "in_review") return { label: "Waiting for approval", look: "review" };
+    if (status === "changes_requested") return { label: "Changes asked", look: "changes" };
+    if (status === "approved") return { label: "Approved", look: "approved" };
+    if (status === "draft") return { label: "Ready to send", look: "ready" };
+    return { label: SOCIAL_STATUS_META[status]?.label ?? "Needs attention", look: "problem" };
   }
   const states = networks.map((network) => networkState(piece, undefined, network));
-  if (states.length && states.every((state) => state === "done")) return { ...SOCIAL_STATUS_META.published, label: "Posted", stage: "published" };
-  if (states.length && states.every((state) => state !== "empty")) return { label: "Copy ready", className: "bg-amber-50 text-amber-800 border-amber-200", stage: "ready" };
-  if (states.some((state) => state !== "empty")) return { label: "Copy started", className: NEUTRAL, stage: "idea" };
-  return { label: "Idea", className: NEUTRAL, stage: "idea" };
+  if (states.length && states.every((state) => state === "done")) return { label: "Posted", look: "published" };
+  if (states.length && states.every((state) => state !== "empty")) return { label: "Copy ready", look: "ready" };
+  return { label: "Draft", look: "draft" };
 }
 
 export interface Progress { total: number; ready: number; scheduled: number; published: number }
 /** How many pieces have reached each point. One that is published also counts as scheduled and ready. */
 export function planProgress(pieces: PieceSummary[], posts: Map<string, SocialPost>, networksOf: (planId: string) => PlanNetwork[]): Progress {
-  const stages = pieces.map((piece) => pieceStatus(piece, piece.post_id ? posts.get(piece.post_id) : undefined, networksOf(piece.plan_id)).stage);
-  const reached = (...from: PieceStatus["stage"][]) => stages.filter((stage) => from.includes(stage)).length;
-  return { total: stages.length, ready: reached("ready", "scheduled", "published"), scheduled: reached("scheduled", "published"), published: reached("published") };
-}
-
-/** The post's time when it is waiting to go out at another time than the plan says. */
-export function timeDrift(piece: PieceSummary, post: SocialPost | undefined, timezone: string): string | null {
-  if (!post || post.workflow_status !== "scheduled") return null;
-  const time = postTime(post, timezone);
-  if (!time) return null;
-  const [day, at] = time.split("T");
-  return day === piece.day && (!piece.at || at.slice(0, 5) === piece.at.slice(0, 5)) ? null : time;
+  const looks = pieces.map((piece) => pieceStatus(piece, piece.post_id ? posts.get(piece.post_id) : undefined, networksOf(piece.plan_id)).look);
+  const published = looks.filter((look) => look === "published").length;
+  const scheduled = published + looks.filter((look) => look === "air").length;
+  return { total: looks.length, ready: looks.filter((look) => look !== "draft").length, scheduled, published };
 }
 
 /**
  * Posts made before the plan was here, matched by day: the only piece of a day
  * with the only post of that brand and day. Anything less clear is left out.
  */
-export function matchPosts(pieces: PlanPiece[], posts: SocialPost[], accountIds: string[], taken: Set<string>, timezone: string): { piece: PlanPiece; post: SocialPost }[] {
+export function matchPosts(pieces: PieceSummary[], posts: SocialPost[], accountIds: string[], taken: Set<string>, timezone: string): { piece: PieceSummary; post: SocialPost }[] {
   const free = posts.flatMap((post) => {
     const day = postTime(post, timezone)?.slice(0, 10);
     return day && !taken.has(post.id) && post.workflow_status !== "canceled" && post.social_post_variants.some((variant) => accountIds.includes(variant.social_account_id)) ? [{ post, day }] : [];
@@ -154,9 +151,6 @@ export function copyEstimate(pieces: number, networks: PlanNetwork[]): number {
   const cents = 6 + Math.ceil(pieces / 3) * 3 + (pieces * words * 2_000) / 1_000_000;
   return Math.ceil(cents / 5) * 5;
 }
-
-/** The plans a new one can go inside: a theme in a goal, a batch in a theme or straight in a goal. */
-export const parentChoices = (level: PlanLevel, plans: Plan[]) => plans.filter((plan) => (level === "theme" ? plan.level === "goal" : level === "batch" && plan.level !== "batch"));
 
 /** Goals and themes start with a month: this one in its first days, or the next. */
 const monthStart = (day: string) => (day.slice(8) <= "10" ? `${day.slice(0, 8)}01` : addDays(monthsOf({ starts_on: day, ends_on: addDays(day, 31) })[0].ends_on, 1));

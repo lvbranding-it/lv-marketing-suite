@@ -46,8 +46,8 @@ import EditorialCalendar from "@/components/social/EditorialCalendar";
 import { CategorySelect, CategoryBadge } from "@/components/social/SocialCategorySelect";
 import SocialPostPreview from "@/components/social/SocialPostPreview";
 import MasterPlanner from "@/components/social/planner/MasterPlanner";
-import { useLinkPiece } from "@/hooks/useMasterPlanner";
-import { draftFromPiece } from "@/lib/planner/plan";
+import { plannedTime, useLinkPiece, useSendToCalendar } from "@/hooks/useMasterPlanner";
+import { dayLabel, draftFromPiece, onAir, timeLabel } from "@/lib/planner/plan";
 import ComposerMediaPicker from "@/components/social/ComposerMediaPicker";
 import CoverPicker, { useFileUrl } from "@/components/social/CoverPicker";
 import { useMediaPreviews } from "@/hooks/useMediaPreviews";
@@ -132,16 +132,19 @@ function VariantPreview({ variant, compact = false }: { variant: SocialVariant; 
   );
 }
 
-interface PlannedStart { pieceId: string; draft: Partial<ComposerDraft>; schedule: boolean }
+/** A post of the Master Planner on its way to the composer; `when` is its day and time in words. */
+interface PlannedStart { pieceId: string; draft: Partial<ComposerDraft>; schedule: boolean; when: string }
 
-function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, canLinkProjects = false, editing = null, starting = null, onCreated }: {
+function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequired, canSchedule = false, canLinkProjects = false, editing = null, starting = null, reviewed = false, onCreated }: {
   open: boolean; onOpenChange: (open: boolean) => void; accounts: SocialAccount[]; timezone: string; approvalRequired: boolean; canSchedule?: boolean; canLinkProjects?: boolean;
   /** A post to edit; without one, the composer makes a new post. */
   editing?: SocialPost | null;
   /** A piece of the Master Planner to make a new post from. */
   starting?: PlannedStart | null;
-  /** The new post, once it is saved. */
-  onCreated?: (postId: string) => void;
+  /** A planned post that someone else has to approve before it goes to the Calendar. */
+  reviewed?: boolean;
+  /** The new post, once it is saved, and whether it goes on to be approved. */
+  onCreated?: (postId: string, submit: boolean) => void;
 }) {
   const { org } = useOrg();
   const { toast } = useToast();
@@ -150,6 +153,8 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
   // EMPTY_DRAFT's time was worked out when the page loaded; a new draft gets a fresh one.
   const [draft, setDraft] = useState<ComposerDraft>(() => ({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone }));
   const [schedule, setSchedule] = useState(false);
+  const [submitting, setSubmitting] = useState(true);
+  const forReview = reviewed && submitting;
   const [errors, setErrors] = useState<string[]>([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
   // The share of the media uploaded while saving; null when nothing is uploading.
@@ -192,7 +197,8 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     setErrors([]);
     if (starting) {
       setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), ...starting.draft, timezone });
-      setSchedule(starting.schedule && canSchedule && !approvalRequired);
+      setSchedule(starting.schedule && canSchedule && !approvalRequired && !reviewed);
+      setSubmitting(true);
       return;
     }
     try {
@@ -243,12 +249,12 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
     try {
       const saved = await createPost.mutateAsync({ draft, schedule, postId: editing?.id, signal: stop.signal, onUpload: setUploadShare });
       if (!editing && !starting) localStorage.removeItem(storageKey);
-      if (!editing) onCreated?.(saved.id);
+      if (!editing) onCreated?.(saved.id, forReview);
       setDraft({ ...EMPTY_DRAFT, scheduledLocal: defaultScheduleValue(), timezone });
       setErrors([]);
       onOpenChange(false);
       if (saved.notScheduled) toast({ variant: "destructive", title: "Saved as a draft, not scheduled", description: saved.notScheduled });
-      else toast({ description: editing ? (schedule ? "Changes saved and scheduled." : "Changes saved as a draft.") : schedule ? "Post scheduled for both channels." : "Draft saved." });
+      else if (!forReview) toast({ description: editing ? (schedule ? "Changes saved and scheduled." : "Changes saved as a draft.") : schedule ? (starting ? "It is in the Calendar now." : "Post scheduled for both channels.") : "Draft saved." });
     } catch (error) {
       toast({ variant: stop.signal.aborted ? "default" : "destructive", description: error instanceof Error ? error.message : "Unable to save this post." });
     } finally {
@@ -356,7 +362,11 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
                 />
               </div>
             )) : <div className="grid min-h-48 place-items-center rounded-xl border border-dashed bg-background p-6 text-center"><div><LayoutGrid className="mx-auto h-8 w-8 text-muted-foreground/50" /><p className="mt-3 text-sm text-muted-foreground">Select a destination to see its preview.</p></div></div>}
-            <div className="rounded-xl border bg-background p-4">
+            {reviewed ? (
+              <div className="rounded-xl border bg-background p-4">
+                <div className="flex items-center justify-between gap-3"><div><Label htmlFor="social-submit" className="text-sm font-medium">Send it for approval</Label><p className="mt-1 text-xs text-muted-foreground">{starting?.when ? `Planned for ${starting.when}. ` : ""}Once an owner or an admin approves it, it goes to the Calendar{starting?.when ? " at that time" : ""}.</p></div><Switch id="social-submit" checked={submitting} onCheckedChange={setSubmitting} /></div>
+              </div>
+            ) : <div className="rounded-xl border bg-background p-4">
               <div className="flex items-center justify-between"><div><p className="text-sm font-medium">Schedule this post</p><p className="text-xs text-muted-foreground">Times shown in {timezone}</p></div><Switch checked={schedule} disabled={approvalRequired || !canSchedule} onCheckedChange={(on) => {
                 setSchedule(on);
                 // The time is set when the composer first loads and kept with
@@ -375,11 +385,11 @@ function ComposerDialog({ open, onOpenChange, accounts, timezone, approvalRequir
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
             {errors.length > 0 && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errors.map((error) => <p key={error} className="flex gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</p>)}</div>}
           </div>
         </div>
-        <DialogFooter className="border-t px-6 py-4 sm:items-center">{uploading && <div role="status" className="mb-3 min-w-0 flex-1 space-y-1 sm:mb-0 sm:mr-4"><p className="text-xs tabular-nums text-muted-foreground">Uploading media, {Math.floor(uploadShare * 100)}%. Keep this tab open.</p><Progress value={uploadShare * 100} className="h-1.5" /></div>}{uploading ? <Button variant="outline" onClick={() => uploadStop.current?.abort()}>Stop upload</Button> : <Button variant="outline" disabled={createPost.isPending} onClick={() => onOpenChange(false)}>Cancel</Button>}<Button onClick={submit} disabled={createPost.isPending || loadingMedia || !accounts.length}>{(createPost.isPending || loadingMedia) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{loadingMedia ? "Loading media…" : editing ? (schedule ? "Save and schedule" : "Save changes") : schedule ? "Schedule post" : "Save draft"}</Button></DialogFooter>
+        <DialogFooter className="border-t px-6 py-4 sm:items-center">{uploading && <div role="status" className="mb-3 min-w-0 flex-1 space-y-1 sm:mb-0 sm:mr-4"><p className="text-xs tabular-nums text-muted-foreground">Uploading media, {Math.floor(uploadShare * 100)}%. Keep this tab open.</p><Progress value={uploadShare * 100} className="h-1.5" /></div>}{uploading ? <Button variant="outline" onClick={() => uploadStop.current?.abort()}>Stop upload</Button> : <Button variant="outline" disabled={createPost.isPending} onClick={() => onOpenChange(false)}>Cancel</Button>}<Button onClick={submit} disabled={createPost.isPending || loadingMedia || !accounts.length}>{(createPost.isPending || loadingMedia) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{loadingMedia ? "Loading media…" : editing ? (schedule ? "Save and schedule" : "Save changes") : forReview ? "Send for approval" : schedule ? (starting ? "Send to the Calendar" : "Schedule post") : "Save draft"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -513,6 +523,9 @@ function ConnectionsPanel({ accounts, connection, canManage, approvalRequired, o
   return <div className="grid gap-6 lg:grid-cols-[1.2fr_.8fr]"><Card className="shadow-none"><CardHeader><div className="flex items-start justify-between gap-4"><div><CardTitle className="text-base">Meta connection</CardTitle><p className="mt-1 text-sm text-muted-foreground">Official Facebook and Instagram publishing access</p></div>{connection ? <Badge variant="outline" className={cn("gap-1.5", connection.status === "active" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700")}><CircleDot className="h-3 w-3" />{connection.status === "active" ? "Healthy" : "Action required"}</Badge> : <Badge variant="outline">Not connected</Badge>}</div></CardHeader><CardContent className="space-y-5">{connection ? <><div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-3"><div><p className="text-[10px] uppercase tracking-wider text-muted-foreground">Last verified</p><p className="mt-1 text-sm font-medium">{connection.last_verified_at ? format(new Date(connection.last_verified_at), "MMM d, h:mm a") : "Pending"}</p></div><div><p className="text-[10px] uppercase tracking-wider text-muted-foreground">Token health</p><p className="mt-1 text-sm font-medium">{connection.token_expires_at ? `Expires ${format(new Date(connection.token_expires_at), "MMM d, yyyy")}` : "Long-lived"}</p></div><div><p className="text-[10px] uppercase tracking-wider text-muted-foreground">Destinations</p><p className="mt-1 text-sm font-medium">{accounts.filter((account) => account.is_selected).length} selected</p></div></div><AccountList accounts={accounts} canManage={canManage} onAccountSelection={onAccountSelection} />{canManage && <div className="flex flex-wrap gap-2"><Button onClick={onSync} disabled={busy}><RefreshCw className={cn("mr-2 h-4 w-4", busy && "animate-spin")} />Sync accounts</Button><Button variant="outline" onClick={onConnect} disabled={busy}>Reconnect</Button><Button variant="ghost" className="text-destructive" onClick={onDisconnect} disabled={busy}><Trash2 className="mr-2 h-4 w-4" />Disconnect</Button></div>}</> : <div className="rounded-xl border border-dashed p-8 text-center"><div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-blue-50"><Link2 className="h-5 w-5 text-blue-600" /></div><h3 className="mt-4 font-semibold">Connect your Meta business assets</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Discover managed Facebook Pages and linked professional Instagram accounts. Tokens remain encrypted and server-side.</p>{canManage && <Button className="mt-5" onClick={onConnect} disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Connect Meta</Button>}</div>}</CardContent></Card><div className="space-y-6"><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Workflow</CardTitle></CardHeader><CardContent><div className="flex items-center justify-between gap-4"><div><p className="text-sm font-medium">Require approval</p><p className="mt-1 text-xs text-muted-foreground">Drafts must be approved before scheduling.</p></div><Switch checked={approvalRequired} disabled={!canManage} onCheckedChange={onApprovalChange} /></div><div className="mt-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground"><Clock3 className="mb-2 h-4 w-4 text-foreground" />Workspace timezone: America/Chicago. All publishing timestamps are stored in UTC.</div></CardContent></Card><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Permissions requested</CardTitle></CardHeader><CardContent className="space-y-4">{META_PERMISSIONS.map((permission) => <div key={permission.scope} className="flex gap-3"><div className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-emerald-50"><Check className="h-3.5 w-3.5 text-emerald-600" /></div><div><p className="font-mono text-xs font-medium">{permission.scope}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{permission.reason}</p></div></div>)}<div className="rounded-lg bg-muted p-3 text-xs leading-relaxed text-muted-foreground"><ShieldCheck className="mb-2 h-4 w-4 text-foreground" />Access tokens never enter the browser, URLs, analytics, or client-visible database records.</div></CardContent></Card></div></div>;
 }
 
+/** The statuses the Calendar does not show, so its filter does not offer them. */
+const PREPARING = ["draft", "in_review", "approved"];
+
 export default function SocialPublisher() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -523,6 +536,7 @@ export default function SocialPublisher() {
   const [editPost, setEditPost] = useState<SocialPost | null>(null);
   const [planned, setPlanned] = useState<PlannedStart | null>(null);
   const linkPiece = useLinkPiece();
+  const sendToCalendar = useSendToCalendar();
   const [schedulePost, setSchedulePost] = useState<SocialPost | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all");
@@ -541,7 +555,10 @@ export default function SocialPublisher() {
   }, [posts, value?.accounts]);
   const brand = brands.find((item) => item.key === brandKey);
   const timezone = value?.settings?.timezone || TIMEZONE;
-  const filtered = posts.filter((post) => (statusFilter === "all" || post.workflow_status === statusFilter) && (channelFilter === "all" || post.social_post_variants.some((variant) => variant.platform === channelFilter)));
+  const inChannel = (post: SocialPost) => channelFilter === "all" || post.social_post_variants.some((variant) => variant.platform === channelFilter);
+  const filtered = posts.filter((post) => (statusFilter === "all" || post.workflow_status === statusFilter) && inChannel(post));
+  // The Calendar is what goes on air. What is still being prepared is in Content and in the Master Planner.
+  const onCalendar = PREPARING.includes(statusFilter) ? posts.filter((post) => onAir(post) && inChannel(post)) : filtered.filter(onAir);
   // The channel and the brand have to match on the same version of a post: with
   // Instagram and a brand chosen, that brand's Facebook-only posts do not show.
   const forBrand = (post: SocialPost, item: SocialBrand) => post.social_post_variants.some((variant) =>
@@ -588,22 +605,45 @@ export default function SocialPublisher() {
   }, [data, searchParams, setSearchParams, toast]);
 
   const run = async (promise: Promise<unknown>, success: string) => { try { await promise; toast({ description: success }); } catch (error) { toast({ variant: "destructive", description: error instanceof Error ? error.message : "The action failed." }); } };
+  // The posts of a plan go straight to the Calendar only when an owner or an admin makes them.
+  const needsApproval = !isAdmin || Boolean(value?.settings?.approval_required);
+  /** Ties a new post to its place in the plan, and sends it for approval when it has to be. */
+  const placePlanned = async (pieceId: string, postId: string, submit: boolean) => {
+    const problem = (title: string, error: unknown) => toast({ variant: "destructive", title, description: error instanceof Error ? error.message : undefined });
+    try { await linkPiece.mutateAsync({ pieceId, postId }); } catch (error) { problem("The post was saved, but not linked to its plan", error); }
+    if (!submit) return;
+    try { await actions.transition.mutateAsync({ postId, action: "submit" }); toast({ description: "Sent for approval. Once approved, it goes to the Calendar." }); }
+    catch (error) { problem("The post was saved, but not sent for approval", error); }
+  };
+  /** Approves a post. One from a plan goes on to the Calendar at the time it was planned for. */
+  const approve = async (post: SocialPost) => {
+    try {
+      const when = await plannedTime(post.id);
+      if (when && minutesUntil(when, timezone) >= MIN_SCHEDULE_LEAD_MINUTES) {
+        await sendToCalendar.mutateAsync({ post, scheduledLocal: when, timezone });
+        return toast({ description: `Approved. It is in the Calendar for ${dayLabel(when.slice(0, 10))}, ${timeLabel(when.slice(11))}.` });
+      }
+      await actions.transition.mutateAsync({ postId: post.id, action: "approve" });
+      toast({ description: "Post approved. Schedule it to put it in the Calendar." });
+    } catch (error) { toast({ variant: "destructive", description: error instanceof Error ? error.message : "The action failed." }); }
+  };
   const setApprovalRequired = async (approvalRequired: boolean) => {
     if (!value?.settings?.org_id) return;
     await run((supabase as any).from("social_publisher_settings").upsert({ org_id: value.settings.org_id, timezone, approval_required: approvalRequired }).then(({ error }: any) => { if (error) throw error; return data.refetch(); }), approvalRequired ? "Approval is now required." : "Direct scheduling is now allowed.");
   };
 
   return <AppShell><div className="flex min-h-full flex-col bg-muted/20"><Header title="Social Publisher" subtitle="Plan once. Adapt each message. Publish with control." actions={<Button onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create post</Button>} /><main className="flex-1 space-y-6 p-4 sm:p-6">
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Scheduled" value={counts.scheduled} detail="Queued across all channels" /><Metric label="Awaiting review" value={counts.review} detail="Ready for an approver" /><Metric label="Published" value={counts.published} detail="Completed publishing sets" tone="green" /><Metric label="Needs attention" value={counts.attention} detail="Failures or reconnects" tone={counts.attention ? "red" : "default"} /></div>
-    <Tabs value={tab} onValueChange={setTab} className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="calendar">Calendar</TabsTrigger><TabsTrigger value="board">Creative Board</TabsTrigger><TabsTrigger value="planner">Master Planner</TabsTrigger><TabsTrigger value="operations">Operations</TabsTrigger><TabsTrigger value="connections">Connections</TabsTrigger></TabsList>{["content", "calendar"].includes(tab) && <div className="flex gap-2"><Select value={channelFilter} onValueChange={setChannelFilter}><SelectTrigger className="w-36 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="facebook">Facebook</SelectItem><SelectItem value="instagram">Instagram</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-40 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="in_review">In review</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Published</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select></div>}</div>
-      <TabsContent value="content" className="space-y-3"><BrandChips brands={brands} value={brandKey} onChange={setBrandKey} count={(item) => filtered.filter((post) => forBrand(post, item)).length} countLabel="Posts" />{!data.isLoading && content.length > 0 && pagination}<div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{data.isLoading ? <div className="col-span-full grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : content.length ? visiblePosts.map((post) => <PostCard key={post.id} post={post} canApprove={isManagerOrAbove} canSchedule={isManagerOrAbove && (!value?.settings?.approval_required || post.workflow_status === "approved")} onAction={(action) => run(actions.transition.mutateAsync({ postId: post.id, action }), action === "approve" ? "Post approved." : action === "submit" ? "Post submitted for review." : action === "cancel" ? "Post canceled." : "Changes requested.")} onDuplicate={() => run(actions.duplicate.mutateAsync(post), "Draft duplicated.")} onSchedule={() => setSchedulePost(post)} onRetry={(jobId) => run(actions.retry.mutateAsync(jobId), "Failed channel processed again.")} onEdit={() => setEditPost(post)} />) : <div className="col-span-full rounded-2xl border border-dashed bg-background p-12 text-center"><Sparkles className="mx-auto h-9 w-9 text-muted-foreground/50" /><h3 className="mt-4 font-semibold">{posts.length ? "No matching posts" : "Your content calendar starts here"}</h3><p className="mt-2 text-sm text-muted-foreground">{posts.length ? "Try another brand, channel or status to find your content." : "Create separate Facebook and Instagram versions under one post."}</p>{posts.length ? <Button variant="outline" className="mt-5" onClick={() => { setChannelFilter("all"); setStatusFilter("all"); setBrandKey("all"); }}>Clear filters</Button> : <Button className="mt-5" onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create first post</Button>}</div>}</div>{!data.isLoading && content.length > pageSize && pagination}</TabsContent>
-      <TabsContent value="calendar"><EditorialCalendar posts={filtered} brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} /></TabsContent>
+    {/* The planner opens on its calendar. These numbers are about what is already on its way. */}
+    {tab !== "planner" && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Scheduled" value={counts.scheduled} detail="Queued across all channels" /><Metric label="Awaiting review" value={counts.review} detail="Ready for an approver" /><Metric label="Published" value={counts.published} detail="Completed publishing sets" tone="green" /><Metric label="Needs attention" value={counts.attention} detail="Failures or reconnects" tone={counts.attention ? "red" : "default"} /></div>}
+    <Tabs value={tab} onValueChange={setTab} className="space-y-4"><div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center"><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="calendar">Calendar</TabsTrigger><TabsTrigger value="board">Creative Board</TabsTrigger><TabsTrigger value="planner">Master Planner</TabsTrigger><TabsTrigger value="operations">Operations</TabsTrigger><TabsTrigger value="connections">Connections</TabsTrigger></TabsList>{["content", "calendar"].includes(tab) && <div className="flex gap-2"><Select value={channelFilter} onValueChange={setChannelFilter}><SelectTrigger className="w-36 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="facebook">Facebook</SelectItem><SelectItem value="instagram">Instagram</SelectItem></SelectContent></Select><Select value={tab === "calendar" && PREPARING.includes(statusFilter) ? "all" : statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-40 bg-background"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem>{tab !== "calendar" && <><SelectItem value="draft">Draft</SelectItem><SelectItem value="in_review">In review</SelectItem><SelectItem value="approved">Approved</SelectItem></>}<SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Published</SelectItem><SelectItem value="failed">Failed</SelectItem></SelectContent></Select></div>}</div>
+      <TabsContent value="content" className="space-y-3"><BrandChips brands={brands} value={brandKey} onChange={setBrandKey} count={(item) => filtered.filter((post) => forBrand(post, item)).length} countLabel="Posts" />{!data.isLoading && content.length > 0 && pagination}<div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{data.isLoading ? <div className="col-span-full grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : content.length ? visiblePosts.map((post) => <PostCard key={post.id} post={post} canApprove={isManagerOrAbove} canSchedule={isManagerOrAbove && (!value?.settings?.approval_required || post.workflow_status === "approved")} onAction={(action) => action === "approve" ? void approve(post) : void run(actions.transition.mutateAsync({ postId: post.id, action }), action === "submit" ? "Post submitted for review." : action === "cancel" ? "Post canceled." : "Changes requested.")} onDuplicate={() => run(actions.duplicate.mutateAsync(post), "Draft duplicated.")} onSchedule={() => setSchedulePost(post)} onRetry={(jobId) => run(actions.retry.mutateAsync(jobId), "Failed channel processed again.")} onEdit={() => setEditPost(post)} />) : <div className="col-span-full rounded-2xl border border-dashed bg-background p-12 text-center"><Sparkles className="mx-auto h-9 w-9 text-muted-foreground/50" /><h3 className="mt-4 font-semibold">{posts.length ? "No matching posts" : "Your content calendar starts here"}</h3><p className="mt-2 text-sm text-muted-foreground">{posts.length ? "Try another brand, channel or status to find your content." : "Create separate Facebook and Instagram versions under one post."}</p>{posts.length ? <Button variant="outline" className="mt-5" onClick={() => { setChannelFilter("all"); setStatusFilter("all"); setBrandKey("all"); }}>Clear filters</Button> : <Button className="mt-5" onClick={() => setComposerOpen(true)}><Plus className="mr-2 h-4 w-4" />Create first post</Button>}</div>}</div>{!data.isLoading && content.length > pageSize && pagination}</TabsContent>
+      <TabsContent value="calendar"><EditorialCalendar posts={onCalendar} brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} /></TabsContent>
       <TabsContent value="board">{data.isLoading ? <div className="grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : <CreativeBoard posts={posts} accounts={value?.accounts || []} brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} timezone={timezone} canManage={isManagerOrAbove} onEdit={setEditPost} />}</TabsContent>
-      <TabsContent value="planner">{data.isLoading ? <div className="grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : <MasterPlanner brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} accounts={value?.accounts || []} posts={posts} timezone={timezone} canManage={isManagerOrAbove} canLinkProjects={isAdmin} onOpenPost={setEditPost}
-        onCreatePost={(piece, plan, item) => setPlanned({ pieceId: piece.id, ...draftFromPiece(piece, plan, (value?.accounts || []).filter((account) => account.is_selected && account.status === "active" && item.accountIds.includes(account.id)), timezone) })} />}</TabsContent>
+      <TabsContent value="planner">{data.isLoading ? <div className="grid min-h-52 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : <MasterPlanner brands={brands} brandKey={brandKey} onBrandChange={setBrandKey} accounts={value?.accounts || []} posts={posts} timezone={timezone} canManage={isManagerOrAbove} canApprove={isAdmin} needsApproval={needsApproval} canLinkProjects={isAdmin} onOpenPost={setEditPost}
+        onCreatePost={(piece, plan, item) => setPlanned({ pieceId: piece.id, when: `${dayLabel(piece.day)}${piece.at ? `, ${timeLabel(piece.at)}` : ""}`, ...draftFromPiece(piece, plan, (value?.accounts || []).filter((account) => account.is_selected && account.status === "active" && item.accountIds.includes(account.id)), timezone) })} />}</TabsContent>
       <TabsContent value="operations"><div className="grid gap-4 lg:grid-cols-[1.2fr_.8fr]"><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Publishing jobs</CardTitle></CardHeader><CardContent className="space-y-2">{posts.flatMap((post) => post.social_post_variants.flatMap((variant) => (variant.social_publish_jobs || []).map((job) => ({ post, variant, job })))).sort((a, b) => b.job.id.localeCompare(a.job.id)).map(({ post, variant, job }) => <div key={job.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><PlatformIcon platform={variant.platform} className="h-5 w-5" /><div><p className="text-sm font-medium">{post.title}</p><p className="text-xs text-muted-foreground">Attempt {job.attempt_count} · <span className="capitalize">{job.status}</span></p></div></div>{job.status === "failed" && isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => run(actions.retry.mutateAsync(job.id), "Channel retried.")}><RotateCcw className="mr-2 h-3.5 w-3.5" />Retry</Button>}</div>)}{!posts.some((post) => post.social_post_variants.some((variant) => variant.social_publish_jobs?.length)) && <p className="py-10 text-center text-sm text-muted-foreground">No publishing jobs yet.</p>}</CardContent></Card><Card className="shadow-none"><CardHeader><CardTitle className="text-base">Recent activity</CardTitle></CardHeader><CardContent className="space-y-4">{(value?.activity || []).map((event: any) => <div key={event.id} className="flex gap-3"><div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-primary" /><div><p className="text-sm font-medium capitalize">{String(event.action).replaceAll("_", " ")}</p><p className="text-xs text-muted-foreground">{format(new Date(event.created_at), "MMM d, h:mm a")}</p></div></div>)}{!value?.activity?.length && <p className="text-sm text-muted-foreground">Activity appears here as your team works.</p>}</CardContent></Card></div></TabsContent>
       <TabsContent value="connections"><ConnectionsPanel accounts={value?.accounts || []} connection={value?.connection} canManage={isAdmin} approvalRequired={value?.settings?.approval_required || false} onApprovalChange={setApprovalRequired} onAccountSelection={(accountId, selected) => run(actions.selectAccount.mutateAsync({ accountId, selected }), selected ? "Destination enabled." : "Destination disabled.")} busy={actions.connect.isPending || actions.sync.isPending || actions.disconnect.isPending} onConnect={() => run(actions.connect.mutateAsync(), "Opening Meta authorization…")} onSync={() => run(actions.sync.mutateAsync(), "Meta accounts synchronized.")} onDisconnect={() => run(actions.disconnect.mutateAsync(), "Meta disconnected.")} /></TabsContent>
     </Tabs>
   </main></div><ComposerDialog open={composerOpen || !!editPost || !!planned} onOpenChange={(open) => { setComposerOpen(open && !editPost && !planned); if (!open) { setEditPost(null); setPlanned(null); } }} editing={editPost} starting={planned}
-    onCreated={(postId) => { if (planned) linkPiece.mutateAsync({ pieceId: planned.pieceId, postId }).catch((error) => toast({ variant: "destructive", title: "The post was saved, but not linked to its plan", description: error instanceof Error ? error.message : undefined })); }} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} canLinkProjects={isAdmin} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
+    reviewed={Boolean(planned) && needsApproval} onCreated={(postId, submit) => { if (planned) void placePlanned(planned.pieceId, postId, submit); }} accounts={(value?.accounts || []).filter((account) => account.is_selected)} timezone={timezone} approvalRequired={value?.settings?.approval_required || false} canSchedule={isManagerOrAbove} canLinkProjects={isAdmin} /><ScheduleDialog post={schedulePost} open={Boolean(schedulePost)} onOpenChange={(open) => !open && setSchedulePost(null)} pending={actions.schedule.isPending} onSchedule={(scheduledLocal) => schedulePost && run(actions.schedule.mutateAsync({ postId: schedulePost.id, scheduledLocal, timezone: schedulePost.scheduled_timezone }), "Post scheduled.").then(() => setSchedulePost(null))} /></AppShell>;
 }

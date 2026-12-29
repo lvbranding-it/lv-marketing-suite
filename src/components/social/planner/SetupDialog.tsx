@@ -9,7 +9,7 @@ import BrandProjectSelect from "@/components/social/BrandProjectSelect";
 import { withColumns, type BrandSetup } from "@/lib/planner/plan";
 import type { SocialBrand } from "@/lib/socialBrands";
 import { MAX_COLUMNS } from "../../../../supabase/functions/_shared/social-plan-rules.ts";
-import BossDialog from "./BossDialog";
+import { BrandProposal } from "./BossProposal";
 import { NetworkChips } from "./networks";
 
 /** What stays the same from one plan to the next: why the brand publishes, how it writes, and its own columns. */
@@ -59,7 +59,7 @@ export default function SetupDialog({ brand, setup, projectId, canLink, open, on
         </div>
         <DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button><Button disabled={saving} onClick={() => void save(() => onOpenChange(false))}>{saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Save setup</Button></DialogFooter>
         {/* What is typed is saved first, so BOSS builds on it. The proposal fills this form; saving it stays with the person. */}
-        <BossDialog task="brand" open={asking} onOpenChange={setAsking} brandKey={brand.key} brandName={brand.name} plan={null} columns={draft.columns} projectId={projectId}
+        <BrandProposal open={asking} onOpenChange={setAsking} brandKey={brand.key} brandName={brand.name} columns={draft.columns} projectId={projectId}
           onKeep={async (reply) => { if (reply.task === "brand") setDraft((current) => ({ ...current, purpose: reply.brand.purpose, rules: reply.brand.rules, columns: withColumns(current.columns, reply.brand.columns) })); }} />
       </DialogContent>
     </Dialog>

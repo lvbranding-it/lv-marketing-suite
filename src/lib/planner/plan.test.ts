@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SocialPost } from "@/hooks/useSocialPublisher";
 import {
-  copyEstimate, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, parentChoices, periodLabel, pieceStatus, planProgress, planTree, timeDrift, timeLabel, withColumns, withInside, writtenNetworks,
+  copyEstimate, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, onAir, periodLabel, pieceStatus, planProgress, timeLabel, whenOf, withColumns, writtenNetworks,
   type Plan, type PlanPiece,
 } from "./plan";
 
@@ -26,30 +26,25 @@ describe("labels", () => {
   });
 });
 
-describe("the tree of plans", () => {
-  it("puts batches in themes and themes in goals, by date, and loses none", () => {
-    const tree = planTree([
-      plan("late", { parent_id: "theme", starts_on: "2027-01-12" }), plan("theme", { level: "theme", parent_id: "goal" }), plan("early", { parent_id: "theme" }),
-      plan("goal", { level: "goal", ends_on: "2027-03-31" }), plan("orphan", { parent_id: "gone" }),
-    ]);
-    expect(tree.map((node) => node.id)).toEqual(["goal", "orphan"]);
-    expect(withInside(tree[0])).toEqual(["goal", "theme", "early", "late"]);
-  });
-});
-
 describe("where a piece stands", () => {
   const both = ["instagram", "facebook"] as const;
   const status = (fields: Partial<PlanPiece>, about?: SocialPost, networks: Plan["networks"] = [...both]) => pieceStatus(piece("a", fields), about, networks).label;
 
-  it("follows its copy, then its post", () => {
-    expect([status({}), status({ written: ["instagram"] }), status({ written: ["instagram", "facebook"] })]).toEqual(["Idea", "Copy started", "Copy ready"]);
-    expect([status({}, post("p", null, "draft")), status({}, post("p", "2027-01-06T01:00:00Z")), status({}, post("p", null, "failed"))]).toEqual(["Draft post", "Scheduled", "Failed"]);
+  it("follows its copy, then its post, up to the air", () => {
+    expect([status({}), status({ written: ["instagram"] }), status({ written: ["instagram", "facebook"] })]).toEqual(["Draft", "Draft", "Copy ready"]);
+    expect(["draft", "in_review", "changes_requested", "approved", "scheduled", "published", "failed"].map((state) => status({}, post("p", null, state))))
+      .toEqual(["Ready to send", "Waiting for approval", "Changes asked", "Approved", "On air", "Published", "Failed"]);
+  });
+
+  it("puts in the Calendar only what is going out or went out", () => {
+    expect(["draft", "in_review", "changes_requested", "approved", "scheduled", "publishing", "published", "partially_published", "failed", "connection_required", "canceled"].filter((workflow_status) => !onAir({ workflow_status })))
+      .toEqual(["draft", "in_review", "changes_requested", "approved"]);
   });
 
   it("is posted when every network the team posts to by hand is checked", () => {
     expect(status({ written: ["linkedin"], posted_on: ["linkedin"] }, undefined, ["linkedin"])).toBe("Posted");
     expect(status({ written: ["linkedin", "tiktok"], posted_on: ["linkedin"] }, undefined, ["linkedin", "tiktok"])).toBe("Copy ready");
-    expect(status({}, undefined, [])).toBe("Idea");
+    expect(status({}, undefined, [])).toBe("Draft");
   });
 
   it("shows each network on its own", () => {
@@ -57,6 +52,8 @@ describe("where a piece stands", () => {
     const published = post("p", "2027-01-06T01:00:00Z", "partially_published", "fb", "published");
     expect((["facebook", "instagram", "youtube", "tiktok"] as const).map((network) => networkState(item, published, network))).toEqual(["done", "written", "done", "empty"]);
     expect(networkState(item, post("p", null, "canceled"), "facebook")).toBe("empty");
+    // Only what is in the Calendar is on air. A post that waits for approval is still being prepared.
+    expect((["scheduled", "in_review", "approved"] as const).map((status) => networkState(item, post("p", null, status), "facebook"))).toEqual(["air", "written", "written"]);
   });
 
   it("counts a published piece as scheduled and ready too", () => {
@@ -71,14 +68,12 @@ describe("where a piece stands", () => {
 });
 
 describe("the plan and its posts", () => {
-  it("notices a post that goes out at another time", () => {
-    const at7 = post("p", "2027-01-06T01:00:00Z");
-    expect(timeDrift(piece("a"), at7, zone)).toBe("2027-01-05T19:00");
-    expect(timeDrift(piece("a", { at: "19:00:00" }), at7, zone)).toBeNull();
-    expect(timeDrift(piece("a", { at: null }), at7, zone)).toBeNull();
-    expect(timeDrift(piece("a", { at: null, day: "2027-01-04" }), at7, zone)).toBe("2027-01-05T19:00");
-    // Once it is out, there is nothing to correct.
-    expect(timeDrift(piece("a"), post("p", "2027-01-06T01:00:00Z", "published"), zone)).toBeNull();
+  it("goes by the real post once it is on air, and by the plan until then", () => {
+    const at7 = (state: string) => post("p", "2027-01-06T01:00:00Z", state);
+    expect(whenOf(piece("a"), undefined, zone)).toEqual({ day: "2027-01-05", at: "19:30:00" });
+    expect(whenOf(piece("a", { day: "2027-01-04" }), at7("scheduled"), zone)).toEqual({ day: "2027-01-05", at: "19:00" });
+    expect(whenOf(piece("a", { day: "2027-01-04" }), at7("in_review"), zone)).toEqual({ day: "2027-01-04", at: "19:30:00" });
+    expect(whenOf(piece("a"), post("p", null, "published"), zone).day).toBe("2027-01-05");
   });
 
   it("matches posts that were there first, only when the day leaves no doubt", () => {
@@ -128,10 +123,6 @@ describe("starting a plan", () => {
     expect(newPeriod("theme", [], null, "2027-02-04")).toEqual({ starts_on: "2027-02-01", ends_on: "2027-02-28" });
     expect(newPeriod("theme", [goal], goal, "2026-12-29")).toEqual({ starts_on: "2027-01-01", ends_on: "2027-01-31" });
     expect(newPeriod("batch", [goal, plan("b", { parent_id: "goal", starts_on: "2027-03-20", ends_on: "2027-03-28" })], goal, "2026-12-29")).toEqual({ starts_on: "2027-03-29", ends_on: "2027-03-31" });
-  });
-  it("goes only inside a level above", () => {
-    const all = [goal, plan("theme", { level: "theme" }), plan("batch")];
-    expect((["goal", "theme", "batch"] as const).map((level) => parentChoices(level, all).map((item) => item.id))).toEqual([[], ["goal"], ["goal", "theme"]]);
   });
   it("adds columns without losing what was written in the ones there", () => {
     const have = [{ id: "c_anchor", label: "Liturgical anchor", hint: "" }];

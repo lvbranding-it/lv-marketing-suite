@@ -180,6 +180,7 @@ const SCHEDULE_REFUSALS: Record<string, string> = {
   POST_NOT_SCHEDULABLE: "This post is already scheduled or published.",
   POST_NOT_EDITABLE: "This post can no longer be edited: part of it is published, or being published right now. Duplicate it instead.",
   NOT_AUTHORIZED: "Managers and administrators schedule posts, and edit posts that are in review, approved or scheduled.",
+  INVALID_WORKFLOW_TRANSITION: "This post has already moved on. Refresh the page to see where it is.",
 };
 
 function saveError(error: unknown): Error {
@@ -428,7 +429,7 @@ export function useSocialAction() {
     transition: useMutation({
       mutationFn: async ({ postId, action, comment }: { postId: string; action: string; comment?: string }) => {
         const { data, error } = await db.rpc("social_transition_post", { p_post_id: postId, p_action: action, p_comment: comment || null });
-        if (error) throw error;
+        if (error) throw saveError(error);
         return data;
       }, onSuccess: refresh,
     }),
@@ -445,9 +446,9 @@ export function useSocialAction() {
       mutationFn: async ({ postId, scheduledLocal, timezone }: { postId: string; scheduledLocal: string; timezone: string }) => {
         const scheduled = zonedDateTimeToUtc(scheduledLocal, timezone);
         const { error: variantError } = await db.from("social_post_variants").update({ scheduled_for_utc: scheduled }).eq("social_post_id", postId);
-        if (variantError) throw variantError;
+        if (variantError) throw saveError(variantError);
         const { data, error } = await db.rpc("social_schedule_post", { p_post_id: postId });
-        if (error) throw error;
+        if (error) throw saveError(error);
         return data;
       }, onSuccess: refresh,
     }),
