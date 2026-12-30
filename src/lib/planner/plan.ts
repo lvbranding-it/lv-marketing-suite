@@ -39,13 +39,7 @@ const date = (day: string) => new Date(`${day}T00:00:00Z`);
 export const dayLabel = (day: string) => date(day).toLocaleDateString("en-US", { ...UTC, weekday: "short", month: "short", day: "numeric" });
 /** "7:30 AM", from the database's "07:30:00" */
 export const timeLabel = (at: string) => new Date(`1970-01-01T${at.slice(0, 5)}:00Z`).toLocaleTimeString("en-US", { ...UTC, hour: "numeric", minute: "2-digit" });
-/** "Jan 3 to Jan 11, 2027" */
-export function periodLabel(first: string, last: string) {
-  const month = { ...UTC, month: "short", day: "numeric" } as const;
-  const full = { ...month, year: "numeric" } as const;
-  if (first === last) return date(first).toLocaleDateString("en-US", full);
-  return `${date(first).toLocaleDateString("en-US", first.slice(0, 4) === last.slice(0, 4) ? month : full)} to ${date(last).toLocaleDateString("en-US", full)}`;
-}
+export { periodLabel } from "../../../supabase/functions/_shared/social-plan-rules.ts";
 
 /** The post's own time in the workspace's time zone, as "2027-01-05T19:00". */
 export function postTime(post: SocialPost, timezone: string): string | null {
@@ -160,14 +154,6 @@ export function changeRequest(field: CopyName, change: string, passage = ""): st
   if (!words) return `${where}${change}`;
   const quoted = words.length > PASSAGE ? `From:\n${words.slice(0, EDGE)}\nto:\n${words.slice(-EDGE)}` : words;
   return `${where}Change only the passage below. Leave every other word, line break and hashtag of the text exactly as it is.\n<passage>\n${quoted}\n</passage>\nFor that passage: ${change}`;
-}
-
-/** About what BOSS costs to write this much copy, in cents, rounded up to 5. The usage ledger has the real figure. */
-export function copyEstimate(pieces: number, networks: PlanNetwork[]): number {
-  const words = 100 + networks.reduce((sum, network) => sum + { instagram: 200, facebook: 200, youtube: 280, tiktok: 120, linkedin: 320 }[network], 0);
-  // The brand is read in full once; each group of three pieces also has some thinking.
-  const cents = 6 + Math.ceil(pieces / 3) * 3 + (pieces * words * 2_000) / 1_000_000;
-  return Math.ceil(cents / 5) * 5;
 }
 
 /** Goals and themes start with a month: this one in its first days, or the next. */

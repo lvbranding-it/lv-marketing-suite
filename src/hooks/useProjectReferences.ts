@@ -89,7 +89,6 @@ export function useReferenceChoice(projectId: string | null | undefined) {
     const on = references.filter(isOn);
     return {
       references, isOn, ids: on.map((reference) => reference.id),
-      cents: on.reduce((sum, reference) => sum + fileCents(reference), 0),
       toggle: (reference: ProjectReference) => setSwitched((before) => ({ ...before, [reference.id]: !isOn(reference) })),
     };
   }, [data, projectId, switched]);

@@ -10,7 +10,7 @@ import type { ImportedPlan } from "@/lib/planner/import";
 import type { SocialBrand } from "@/lib/socialBrands";
 import { socialDay } from "@/lib/socialCategories";
 import { moveBlockReason } from "@/lib/socialPublisher";
-import { addDays, daysBetween, NETWORK_NAME, type PlanLevel, type Span } from "../../../../supabase/functions/_shared/social-plan-rules.ts";
+import { addDays, daysBetween, isNamed, NETWORK_NAME, type PlanLevel, type Span } from "../../../../supabase/functions/_shared/social-plan-rules.ts";
 import { useProposal, type PlanningTask } from "./BossProposal";
 
 /** What the panel beside the calendar shows. A post of the plan has its own window. */
@@ -32,8 +32,7 @@ export interface BoardInput {
   onCreatePost: (piece: PlanPiece, plan: Plan) => void; onOpenPost: (post: SocialPost) => void;
 }
 
-/** A name someone chose, not the dates a plan is given until it has one. */
-export const isNamed = (plan: Plan) => ![periodLabel(plan.starts_on, plan.ends_on), monthLabel(monthOf(plan.starts_on))].includes(plan.name);
+export { isNamed };
 /** What to select to see a plan. A month is itself, with or without a theme. */
 export const placeOf = (plan: Plan): Selection => (plan.level === "theme" ? { kind: "month" } : { kind: plan.level === "goal" ? "goal" : "week", id: plan.id });
 /** The first day of a week with no post, or its first day. */

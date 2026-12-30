@@ -4,17 +4,15 @@
 //
 // Months are "2027-01" and weeks start on Monday, like the ones BOSS plans.
 
-import { addDays, monthsOf, weeksOf, type PlanLevel, type PlanNetwork, type Span } from "../../../supabase/functions/_shared/social-plan-rules.ts";
+import { addDays, covers, monthOf, monthSpan, monthsOf, overlaps, planOver, weeksOf, type PlanLevel, type PlanNetwork, type Span } from "../../../supabase/functions/_shared/social-plan-rules.ts";
 import type { PieceSummary, Plan } from "./plan";
+
+export { covers, monthLabel, monthOf, monthSpan, overlaps, planOver } from "../../../supabase/functions/_shared/social-plan-rules.ts";
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const UTC = { timeZone: "UTC" } as const;
 const place = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
 
-export const monthOf = (day: string) => day.slice(0, 7);
-export const monthSpan = (month: string): Span => { const [year, number] = month.split("-").map(Number); return { starts_on: `${month}-01`, ends_on: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) }; };
-/** "January 2027" */
-export const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { ...UTC, month: "long", year: "numeric" });
 export const shiftMonth = (month: string, by: number) => { const [year, number] = month.split("-").map(Number); return new Date(Date.UTC(year, number - 1 + by, 1)).toISOString().slice(0, 7); };
 /** "Jan 4 to 10" or "Jan 25 to Feb 7": a week's dates where the year is already on screen. */
 export function shortPeriod({ starts_on, ends_on }: Span) {
@@ -31,14 +29,6 @@ export function monthRows(month: string): string[][] {
   return rows;
 }
 
-export const overlaps = (a: Span, b: Span) => a.starts_on <= b.ends_on && b.starts_on <= a.ends_on;
-export const covers = (span: Span, day: string) => span.starts_on <= day && day <= span.ends_on;
-const daysShared = (a: Span, b: Span) => (Date.parse(a.ends_on < b.ends_on ? a.ends_on : b.ends_on) - Date.parse(a.starts_on > b.starts_on ? a.starts_on : b.starts_on)) / 86_400_000 + 1;
-
-/** The plan of a level that holds most of a period, or null. The first one made wins a tie. */
-export function planOver(level: PlanLevel, span: Span, plans: Plan[]): Plan | null {
-  return plans.filter((plan) => plan.level === level && overlaps(plan, span)).sort((a, b) => daysShared(b, span) - daysShared(a, span) || a.starts_on.localeCompare(b.starts_on) || a.id.localeCompare(b.id))[0] ?? null;
-}
 /** The week a day belongs to: the one it is already in when that still holds the day, or the shortest that does. */
 export function weekAt(day: string, plans: Plan[], current?: string): Plan | null {
   const holding = plans.filter((plan) => plan.level === "batch" && covers(plan, day));

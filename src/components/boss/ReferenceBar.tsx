@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Bookmark, Check, FileText, Settings2 } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import type { ReferenceChoice } from "@/hooks/useProjectReferences";
-import { centsLabel } from "@/lib/boss/files";
 import { cn } from "@/lib/utils";
 import ReferencesDialog from "./ReferencesDialog";
 
@@ -10,8 +9,7 @@ import ReferencesDialog from "./ReferencesDialog";
 export default function ReferenceBar({ projectId, choice, className }: { projectId: string; choice: ReferenceChoice; className?: string }) {
   const { t } = useLanguage();
   const [managing, setManaging] = useState(false);
-  const { references, isOn, ids, cents, toggle } = choice;
-  const cost = centsLabel(cents);
+  const { references, isOn, ids, toggle } = choice;
   return (
     <div className={cn("space-y-1.5", className)}>
       {references.length === 0 ? (
@@ -23,7 +21,6 @@ export default function ReferenceBar({ projectId, choice, className }: { project
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] text-muted-foreground">
               <span className="font-medium text-foreground">{t("boss.references.count", { on: ids.length, all: references.length })}</span>
-              {ids.length > 0 && ` ${cost ? t("boss.references.cost", { cost }) : t("boss.references.costSmall")}`}
             </p>
             <button type="button" onClick={() => setManaging(true)} className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
               <Settings2 size={12} />{t("boss.references.manage")}

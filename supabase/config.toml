@@ -427,6 +427,10 @@ verify_jwt = true
 [functions.social-writer]
 verify_jwt = true
 
+# Clients open their page without an account; the function checks the link, and the team's role.
+[functions.social-client]
+verify_jwt = false
+
 [functions.social-planner]
 verify_jwt = true
 

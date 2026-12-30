@@ -54,7 +54,7 @@ export default function ImportDialog({ open, onOpenChange, onImport }: { open: b
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || busy !== "save") onOpenChange(next); }}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogHeader className="text-left"><DialogTitle>Import a plan</DialogTitle><DialogDescription>From tables you already wrote, one row per day. The words come in as they are, and it does not use BOSS credits.</DialogDescription></DialogHeader>
+        <DialogHeader className="text-left"><DialogTitle>Import a plan</DialogTitle><DialogDescription>From tables you already wrote, one row per day. The words come in as they are.</DialogDescription></DialogHeader>
         {!found ? (
           <div className="space-y-5">
             <div className="space-y-2">

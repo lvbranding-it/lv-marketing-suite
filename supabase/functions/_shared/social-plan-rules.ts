@@ -80,3 +80,25 @@ export function weeksOf({ starts_on, ends_on }: Span): Span[] {
   if (spans.length > 1 && short(spans[spans.length - 1])) spans.splice(-2, 2, { starts_on: spans[spans.length - 2].starts_on, ends_on: spans[spans.length - 1].ends_on });
   return spans;
 }
+
+const UTC = { timeZone: "UTC" } as const;
+export const monthOf = (day: string) => day.slice(0, 7);
+export const monthSpan = (month: string): Span => { const [year, number] = month.split("-").map(Number); return { starts_on: `${month}-01`, ends_on: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) }; };
+/** "January 2027" */
+export const monthLabel = (month: string) => new Date(at(`${month}-01`)).toLocaleDateString("en-US", { ...UTC, month: "long", year: "numeric" });
+/** "Jan 3 to Jan 11, 2027" */
+export function periodLabel(first: string, last: string) {
+  const month = { ...UTC, month: "short", day: "numeric" } as const;
+  const full = { ...month, year: "numeric" } as const;
+  if (first === last) return new Date(at(first)).toLocaleDateString("en-US", full);
+  return `${new Date(at(first)).toLocaleDateString("en-US", first.slice(0, 4) === last.slice(0, 4) ? month : full)} to ${new Date(at(last)).toLocaleDateString("en-US", full)}`;
+}
+export const overlaps = (a: Span, b: Span) => a.starts_on <= b.ends_on && b.starts_on <= a.ends_on;
+export const covers = (span: Span, day: string) => span.starts_on <= day && day <= span.ends_on;
+const daysShared = (a: Span, b: Span) => (at(a.ends_on < b.ends_on ? a.ends_on : b.ends_on) - at(a.starts_on > b.starts_on ? a.starts_on : b.starts_on)) / 86_400_000 + 1;
+/** The plan of a level that holds most of a period, or null. The first one made wins a tie. */
+export function planOver<T extends Span & { id: string; level: PlanLevel }>(level: PlanLevel, span: Span, plans: T[]): T | null {
+  return plans.filter((plan) => plan.level === level && overlaps(plan, span)).sort((a, b) => daysShared(b, span) - daysShared(a, span) || a.starts_on.localeCompare(b.starts_on) || a.id.localeCompare(b.id))[0] ?? null;
+}
+/** A name someone chose, not the dates a plan is given until it has one. */
+export const isNamed = (plan: Span & { name: string }) => ![periodLabel(plan.starts_on, plan.ends_on), monthLabel(monthOf(plan.starts_on))].includes(plan.name);

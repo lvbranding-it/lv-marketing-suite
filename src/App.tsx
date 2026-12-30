@@ -25,6 +25,7 @@ const Contacts             = lazy(() => import("@/pages/Contacts"));
 const Intake               = lazy(() => import("@/pages/Intake"));
 const IntakeForm           = lazy(() => import("@/pages/IntakeForm"));
 const OutputDetail         = lazy(() => import("@/pages/OutputDetail"));
+const ClientPlan           = lazy(() => import("@/pages/ClientPlan"));
 const Campaigns = lazy(() => import("@/pages/Campaigns"));
 const CampaignComposer = lazy(() => import("@/pages/CampaignComposer"));
 const CampaignDetail = lazy(() => import("@/pages/CampaignDetail"));
@@ -310,6 +311,8 @@ function AppRoutes() {
         path="/share/:shareToken"
         element={<Suspense fallback={null}><ClientPhotoSelection /></Suspense>}
       />
+      {/* A client's plan, calendar and copy: public, view only */}
+      <Route path="/plan/:token" element={<Suspense fallback={null}><ClientPlan /></Suspense>} />
       {/* Lead Forms directory — agency (protected) */}
       <Route
         path="/lead-forms"

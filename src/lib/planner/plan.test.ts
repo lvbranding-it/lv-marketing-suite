@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SocialPost } from "@/hooks/useSocialPublisher";
 import {
-  changeRequest, copyEstimate, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, onAir, partOf, periodLabel, pieceStatus, planProgress, textsOf, timeLabel, whenOf, withColumns, writtenNetworks,
+  changeRequest, copyProblem, dayLabel, draftFromPiece, matchPosts, networkState, newPeriod, onAir, partOf, periodLabel, pieceStatus, planProgress, textsOf, timeLabel, whenOf, withColumns, writtenNetworks,
   type Plan, type PlanPiece,
 } from "./plan";
 
@@ -107,11 +107,6 @@ describe("copy", () => {
     expect(copyProblem("youtube_title", "a".repeat(100))).toBeNull();
     expect(copyProblem("youtube_title", "a".repeat(103))).toBe("3 characters over the limit of 100.");
     expect(copyProblem("instagram_caption", "#a ".repeat(31))).toBe("Instagram takes at most 30 hashtags.");
-  });
-
-  it("estimates what BOSS costs", () => {
-    expect(copyEstimate(9, ["instagram", "facebook"])).toBeLessThan(copyEstimate(9, ["instagram", "facebook", "youtube", "linkedin"]));
-    expect(copyEstimate(9, ["instagram", "facebook", "youtube", "tiktok", "linkedin"])).toBe(40);
   });
 });
 

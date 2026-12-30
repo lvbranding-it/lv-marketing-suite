@@ -3,7 +3,7 @@ import { jsPDF } from "jspdf";
 import { describe, expect, it } from "vitest";
 import { backdropFor } from "@/lib/creative-canvas/vision-image";
 import { MAX_PDF_BYTES } from "../../../supabase/functions/_shared/boss-file-rules.ts";
-import { centsLabel, inspectPdf, readyFile } from "./files";
+import { inspectPdf, readyFile } from "./files";
 
 const bytes = (...parts: (string | Uint8Array)[]) => new Uint8Array(Buffer.concat(parts.map((part) => (typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)))));
 
@@ -51,8 +51,4 @@ it("puts a dark background behind a white logo only", () => {
   expect(backdropFor(picture(255, true))).toBe("#3f3f46");
   expect(backdropFor(picture(20, true))).toBe("#ffffff");
   expect(backdropFor(picture(255, false))).toBe("#ffffff");
-});
-
-it("words small, normal and large amounts", () => {
-  expect([0.6, 1.8, 48, 120].map(centsLabel)).toEqual([null, "2¢", "48¢", "$1.20"]);
 });

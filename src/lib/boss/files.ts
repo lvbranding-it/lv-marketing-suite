@@ -79,9 +79,3 @@ async function inflate(bytes: Uint8Array): Promise<string> {
   try { for (let part = await reader.read(); !part.done; part = await reader.read()) text += decoder.decode(part.value, { stream: true }); } catch { /* keep what came */ }
   return text;
 }
-
-/** "less than 1¢", "4¢" or "$1.20". */
-export function centsLabel(cents: number): string | null {
-  if (cents < 1) return null;
-  return cents < 100 ? `${Math.round(cents)}¢` : `$${(cents / 100).toFixed(2)}`;
-}

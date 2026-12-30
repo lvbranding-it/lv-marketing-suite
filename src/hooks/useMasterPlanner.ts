@@ -215,7 +215,7 @@ export function useCopyWriter(changes: PlannerChanges) {
   const queryClient = useQueryClient();
   const ask = useAskPlanner();
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [report, setReport] = useState<{ notes: string[]; error: string; written: number; cents: number } | null>(null);
+  const [report, setReport] = useState<{ notes: string[]; error: string; written: number } | null>(null);
   const [before, setBefore] = useState<{ planId: string; id: string; fields: CopyText }[]>([]);
   const stopped = useRef(false);
   const mounted = useRef(true);
@@ -229,14 +229,12 @@ export function useCopyWriter(changes: PlannerChanges) {
     const notes: string[] = [];
     let error = "";
     let left = 0;
-    let cents = 0;
     const groups = Array.from({ length: Math.ceil(pieces.length / MAX_COPY_PIECES) }, (_, index) => pieces.slice(index * MAX_COPY_PIECES, (index + 1) * MAX_COPY_PIECES));
     const run = async (group: PlanPiece[]) => {
       if (stopped.current) return;
       try {
         const reply = await ask.mutateAsync({ task: "copy", brand_key: plan.brand_key, plan_id: plan.id, item_ids: group.map((piece) => piece.id), parts, change, reference_ids: referenceIds });
         if (reply.task !== "copy") return;
-        cents += reply.cents ?? 0;
         if (reply.note) notes.push(reply.note);
         left += group.length - reply.copy.length;
         await Promise.all(reply.copy.map(async ({ id, text }) => {
@@ -260,7 +258,7 @@ export function useCopyWriter(changes: PlannerChanges) {
     if (!mounted.current) return;
     setProgress(null);
     if (undo.length) setBefore(undo);
-    setReport({ notes, cents, written: undo.length, error: error && (left < pieces.length ? `${left} of ${pieces.length} posts were not written. ${error}` : error) });
+    setReport({ notes, written: undo.length, error: error && (left < pieces.length ? `${left} of ${pieces.length} posts were not written. ${error}` : error) });
   }, [ask, changes.savePiece, queryClient]);
 
   const undo = async () => {
@@ -274,7 +272,7 @@ export function useCopyWriter(changes: PlannerChanges) {
 export type CopyWriter = ReturnType<typeof useCopyWriter>;
 
 /** One text BOSS is changing or has changed. `other` is the version that is not showing, so the team can go back and forth. */
-export interface FieldJob { busy: boolean; other?: string; undone?: boolean; note?: string; error?: string; cents?: number; /** Its message was closed. The way back stays. */ quiet?: boolean }
+export interface FieldJob { busy: boolean; other?: string; undone?: boolean; note?: string; error?: string; /** Its message was closed. The way back stays. */ quiet?: boolean }
 const fieldKey = (pieceId: string, field: CopyName) => `${pieceId}:${field}`;
 
 /**
@@ -308,7 +306,7 @@ export function useFieldWriter(changes: PlannerChanges) {
       const before = now();
       await save(plan.id, piece.id, Object.fromEntries(done.map((name) => [name, written[name]])));
       put(piece.id, fields, undefined);
-      for (const name of done) put(piece.id, [name], { busy: false, other: before[name], ...(name === field ? { note: reply.note, cents: reply.cents } : { quiet: true }) });
+      for (const name of done) put(piece.id, [name], { busy: false, other: before[name], ...(name === field ? { note: reply.note } : { quiet: true }) });
       // The piece may have moved to another week meanwhile.
       if (!queryClient.getQueryData<PlanPiece[]>(piecesKey(plan.id))?.some((item) => item.id === piece.id)) void queryClient.invalidateQueries({ queryKey: ["master-planner-pieces"] });
     } catch (problem) {

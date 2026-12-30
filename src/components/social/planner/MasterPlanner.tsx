@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { CalendarRange, Check, ChevronLeft, ChevronRight, FileInput, Flag, Hourglass, Link2, Loader2, PanelRight, Plus, RotateCcw, Settings2 } from "lucide-react";
+import { CalendarRange, Check, ChevronLeft, ChevronRight, FileInput, Flag, Hourglass, Link2, Loader2, PanelRight, Plus, RotateCcw, Settings2, Share2 } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import BrandChips from "@/components/social/BrandChips";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useClientPageStatus } from "@/hooks/useClientPage";
 import { usePlanner } from "@/hooks/useMasterPlanner";
 import type { SocialAccount, SocialPost } from "@/hooks/useSocialPublisher";
 import { monthLabel, monthOf, overlaps, shiftMonth } from "@/lib/planner/calendar";
@@ -23,6 +24,7 @@ import PlannerPanel, { ProgressLine } from "./PlannerPanel";
 import PostDialog from "./PostDialog";
 import SendDialog from "./SendDialog";
 import SetupDialog from "./SetupDialog";
+import ShareDialog from "./ShareDialog";
 import { isNamed, placeOf, usePlannerBoard, type Board, type BoardInput } from "./usePlannerBoard";
 
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -126,6 +128,10 @@ function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProje
   const beside = useMediaQuery("(min-width: 1280px)") && view === "calendar";
   const [importing, setImporting] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // Owners and admins decide what a client gets. A mark says the client is behind.
+  const shared = useClientPageStatus(board.brand.key, board.canApprove);
+  const behind = Boolean(shared.data?.page?.token && shared.data.changed);
   const weeks = plans.filter((plan) => plan.level === "batch" && overlaps(plan, board.span)).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
   const writerShown = view === "copy" || board.opened !== null || ((beside || board.panelOpen) && selection.kind === "week");
 
@@ -146,6 +152,7 @@ function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProje
               <Button aria-label="Next month" size="icon" variant="outline" className="h-9 w-9" onClick={() => board.showMonth(shiftMonth(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
               <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Import a plan" title="Import a plan" onClick={() => setImporting(true)}><FileInput className="h-4 w-4" /></Button>
               <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Brand setup" title="Brand setup" onClick={() => setSettingUp(true)}><Settings2 className="h-4 w-4" /></Button>
+              {board.canApprove && <Button size="sm" variant="outline" className="relative h-9" title={behind ? "The client's page does not have the latest changes" : undefined} onClick={() => setSharing(true)}><Share2 className="mr-1.5 h-4 w-4" />Share with the client{behind && <span role="img" aria-label="There are changes the client does not have" className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background" />}</Button>}
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -175,6 +182,7 @@ function PlannerBoard({ canLinkProjects, ...input }: BoardInput & { canLinkProje
       <PostDialog board={board} />
       <SendDialog board={board} />
       <ImportDialog open={importing} onOpenChange={setImporting} onImport={board.importPlan} />
+      {board.canApprove && <ShareDialog brand={board.brand} month={month} open={sharing} onOpenChange={setSharing} />}
       <SetupDialog brand={board.brand} setup={board.setup} projectId={board.projectId} canLink={canLinkProjects} open={settingUp} onOpenChange={setSettingUp} onSave={(setup) => board.changes.saveSetup.mutateAsync(setup)} />
       <AlertDialog open={moving !== null} onOpenChange={(open) => { if (!open && !board.movingNow) board.setMoving(null); }}>
         <AlertDialogContent>
