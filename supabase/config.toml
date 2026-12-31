@@ -421,6 +421,11 @@ verify_jwt = true
 [functions.social-instagram-feed]
 verify_jwt = true
 
+# lvbranding.com reads LV Branding's own two public profiles here. The function
+# answers for those two accounts only and never returns the Meta token.
+[functions.website-instagram]
+verify_jwt = false
+
 [functions.skill-run]
 verify_jwt = true
 
